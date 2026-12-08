@@ -8,10 +8,11 @@ struct DiskMap: NSViewRepresentable {
     let allocated: Bool
     let select: (String) -> Void
     let focus: (String) -> Void
-    func makeNSView(context: Context) -> MapCanvas { let view = MapCanvas(); view.setAccessibilityLabel("Disk treemap. Click a tile to select; double click a folder to focus. Use the folder list and inspector for accessible navigation."); return view }
+    let menu: (String) -> NSMenu?
+    func makeNSView(context: Context) -> MapCanvas { let view = MapCanvas(); view.setAccessibilityElement(true); view.setAccessibilityRole(.image); view.setAccessibilityLabel("Disk treemap. Click a tile to select; double click a folder to focus. Use the folder list and inspector for accessible navigation."); return view }
     func updateNSView(_ view: MapCanvas, context: Context) {
         let changed = view.root?.path != root.path || view.root?.allocated != root.allocated || view.root?.logical != root.logical || view.root?.newest != root.newest || view.allocated != allocated
-        view.root = root; view.selected = selected; view.allocated = allocated; view.select = select; view.focus = focus
+        view.root = root; view.selected = selected; view.allocated = allocated; view.select = select; view.focus = focus; view.contextMenuForPath = menu
         if changed { view.rebuild() }; view.needsDisplay = true
     }
 }
@@ -23,6 +24,7 @@ final class MapCanvas: NSView {
     var rectangles: [MapRect] = []
     var select: ((String) -> Void)?
     var focus: ((String) -> Void)?
+    var contextMenuForPath: ((String) -> NSMenu?)?
     var tracking: NSTrackingArea?
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -65,6 +67,11 @@ final class MapCanvas: NSView {
         }
     }
     func hit(_ event: NSEvent) -> MapRect? { let point = convert(event.locationInWindow, from: nil); return rectangles.reversed().first { rect($0).contains(point) } }
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let item = hit(event) else { return nil }
+        selected = item.path; select?(item.path); needsDisplay = true
+        return contextMenuForPath?(item.path)
+    }
     override func mouseDown(with event: NSEvent) {
         guard let item = hit(event) else { return }; window?.makeFirstResponder(self)
         if event.clickCount >= 2 {

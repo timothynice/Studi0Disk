@@ -23,8 +23,14 @@ import Studi0DiskCore
     var loadingLocation: String { loadingFocus?.replacingOccurrences(of: NSHomeDirectory(), with: "~") ?? activeFolder?.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") ?? scope.title }
     var activeFolder: FolderWorkspace? { folderTabs.first { $0.id == activeFolderID } }
     var folderOffline: Bool { activeFolder.map { !FileManager.default.fileExists(atPath: $0.path) } ?? false }
-    var canGoBack: Bool { focused.map { $0.virtual != true && $0.path != "/" || $0.path != scan?.root.path } ?? false }
+    var parentFolder: DiskNode? {
+        guard let root = scan?.root, let focused, focused.path != root.path else { return nil }
+        return root.parent(of: focused.path)
+    }
+    var canGoBack: Bool { parentFolder != nil }
 
+    @Published var chatVisible = false
+    let chat: DiskChatModel
     @Published var aiPreview: String?
     @Published var aiPreviewProject = ""
     @Published var scanning = false
@@ -46,7 +52,9 @@ import Studi0DiskCore
     var lastSelection: String?
     var lastAutomaticCheck = Date.distantPast
     init() {
-        do { store = try DiskStore() } catch { fatalError("Cannot open Studi0Disk storage: \(error)") }
+        let stateDirectory = ProcessInfo.processInfo.environment["STUDI0DISK_STATE_DIR"].map { URL(fileURLWithPath: $0) }
+        do { store = try DiskStore(base: stateDirectory) } catch { fatalError("Cannot open Studi0Disk storage: \(error)") }
+        chat = DiskChatModel(directory: store.base)
         refresh()
         folderTabs = (try? store.read("folder-tabs.json", as: [FolderWorkspace].self)) ?? []
         preferences = (try? store.read("workspace.json", as: WorkspacePreferences.self)) ?? WorkspacePreferences()
@@ -119,9 +127,37 @@ import Studi0DiskCore
         if activeFolderID == id, changed { selectFolder(id) }
     }
     func saveSettings() { do { try store.saveSettings(settings) } catch { message = error.localizedDescription } }
+    var viewedFolderPath: String? {
+        guard let focused, focused.directory, focused.virtual != true else { return nil }
+        // The volume map presents Data as "/"; keep its optimized volume scan.
+        if scope == .fullDisk, focused.path == scan?.root.path { return nil }
+        return focused.path
+    }
+    var viewedFolderScanHelp: String {
+        viewedFolderPath.map { "Scan \($0) in a folder tab" } ?? "Rescan \(activeFolder?.name ?? scope.title)"
+    }
+    func scanViewedFolder() {
+        guard !scanning, !loadingScope, !folderOffline else { return }
+        // Virtual groups have no filesystem folder; refresh their existing scope.
+        guard let path = viewedFolderPath else { scanCurrentScope(); return }
+        let root = PathSafety.canonical(path)
+        let tab: FolderWorkspace
+        if let existing = folderTabs.first(where: { $0.path == root }) { tab = existing }
+        else {
+            tab = FolderWorkspace(path: root)
+            folderTabs.append(tab); saveFolderTabs()
+        }
+        // Explicit scanning always reads fresh data, even when this tab has a cache.
+        loadGeneration = UUID(); loadingFocus = nil
+        section = "Overview"; scope = .custom; activeFolderID = tab.id
+        search = ""; scan = nil; selectedPath = nil; focusPath = nil
+        beginScan(scope: .custom, path: root, folderID: tab.id)
+    }
     func chooseFolder() {
+        guard !scanning else { return }
         let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.allowsMultipleSelection = false
         panel.message = "Choose a folder to map. No files are changed by scanning."
+        if let path = viewedFolderPath ?? activeFolder?.path { panel.directoryURL = URL(fileURLWithPath: path) }
         if panel.runModal() == .OK, let url = panel.url { addFolder(url.path) }
     }
     func inferScope(_ snapshot: ScanSnapshot) -> StorageScope {
@@ -255,11 +291,8 @@ import Studi0DiskCore
     }
     func focus(_ node: DiskNode) { guard node.directory else { return }; focusPath = node.path; selectedPath = node.path; search = "" }
     func up() {
-        guard let focused else { return }
-        if let parent = scan?.root.parent(of: focused.path) { focus(parent); return }
-        guard focused.path != "/", focused.virtual != true, !scanning else { return }
-        let parent = URL(fileURLWithPath: focused.path).deletingLastPathComponent().path
-        loadWorkspace(.fullDisk, focus: parent)
+        guard !loadingScope, let parent = parentFolder else { return }
+        focus(parent)
     }
     func selectParent() {
         guard let selected, selected.path != scan?.root.path else { return }

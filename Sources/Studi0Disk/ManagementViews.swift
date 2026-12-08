@@ -181,6 +181,8 @@ struct AIToolsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 PageIntro(symbol: "terminal", title: "Same disk. Shared context.", text: "The bundled CLI exposes a local MCP server over standard input/output. No network listener, account, cloud scan, or remote shell. Codex and Claude see the same scan, selection, rules, and activity as this app.")
+                Button("AI chat connections…") { model.chat.showSettings = true }
+                Text("Ask AI about any file or folder from its inspector or right-click menu. Review and edit the shared context before sending.").font(.system(size: 12)).foregroundStyle(Brand.muted)
                 Text("CONNECT A CLIENT").font(.system(size: 10, weight: .medium, design: .monospaced)).tracking(2)
                 Text("Add this MCP server to Claude Desktop’s configuration, or use the command below for Codex. Keep the app at a stable installed path before connecting.").font(.system(size: 12)).foregroundStyle(Brand.muted)
                 Text(model.mcpConfig).font(.system(size: 11, design: .monospaced)).textSelection(.enabled).padding(20).frame(maxWidth: .infinity, alignment: .leading).background(Brand.panel, in: RoundedRectangle(cornerRadius: 9))

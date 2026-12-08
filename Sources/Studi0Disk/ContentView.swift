@@ -4,10 +4,10 @@ import Studi0DiskCore
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-            Rectangle().fill(Brand.line).frame(width: 1)
-            VStack(spacing: 0) {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                sidebar
+                Rectangle().fill(Brand.line).frame(width: 1)
                 Group {
                     switch model.section {
                     case "Cleanup": CleanupView()
@@ -17,8 +17,8 @@ struct ContentView: View {
                     default: overview
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                footer
             }
+            footer
         }
         .overlay(alignment: .top) {
             Rectangle().fill(Brand.line).frame(height: 1).allowsHitTesting(false)
@@ -28,6 +28,7 @@ struct ContentView: View {
         .sheet(isPresented: Binding(get: { model.editingFolderID != nil }, set: { if !$0 { model.editingFolderID = nil } })) {
             if let folder = model.folderTabs.first(where: { $0.id == model.editingFolderID }) { FolderTabEditor(folder: folder).environmentObject(model) }
         }
+        .background(AIConnectionPresentation(chat: model.chat))
         .onAppear { if model.scan == nil, !model.scanning, !model.loadingScope { model.scanCurrentScope() } }
     }
     var sidebar: some View {
@@ -52,7 +53,6 @@ struct ContentView: View {
                 Text(model.schedulerInstalled ? "Background monitor installed" : "Background monitor not installed").font(.system(size: 10)).foregroundStyle(Brand.muted)
                 Button("Manage rules →") { model.section = "Automation" }.font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(Brand.accent)
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Brand.panel, in: RoundedRectangle(cornerRadius: 10)).padding(12)
-            HStack { Text("STUDI0DISK").tracking(2); Spacer(); Text(Brand.version) }.font(.system(size: 8, design: .monospaced)).foregroundStyle(Brand.muted).padding(22)
         }.frame(width: 200).background(Brand.sidebar, ignoresSafeAreaEdges: [])
     }
     var overview: some View {
@@ -74,9 +74,9 @@ struct ContentView: View {
                     if let root = model.focused, root.allocated > 0 || root.logical > 0 {
                         Group {
                             switch model.visualization {
-                            case "Bars": DiskBars(root: root, selected: model.selectedPath, allocated: model.allocated, select: { model.selectedPath = $0 }, focus: focus)
-                            case "Orbit": DiskOrbit(root: root, selected: model.selectedPath, allocated: model.allocated, select: { model.selectedPath = $0 }, focus: focus)
-                            default: DiskMap(root: root, selected: model.selectedPath, allocated: model.allocated, select: { model.selectedPath = $0 }, focus: focus)
+                            case "Bars": DiskBars(root: root, selected: model.selectedPath, allocated: model.allocated, select: { model.selectedPath = $0 }, focus: focus, menu: model.selectionMenu)
+                            case "Orbit": DiskOrbit(root: root, selected: model.selectedPath, allocated: model.allocated, select: { model.selectedPath = $0 }, focus: focus, menu: model.selectionMenu)
+                            default: DiskMap(root: root, selected: model.selectedPath, allocated: model.allocated, select: { model.selectedPath = $0 }, focus: focus, menu: model.selectionMenu)
                             }
                         }.frame(maxWidth: .infinity, maxHeight: .infinity).frame(minHeight: 230)
                         .overlay(alignment: .topTrailing) {
@@ -94,7 +94,8 @@ struct ContentView: View {
                 folderList.frame(height: 150)
             }.padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 16)
             Rectangle().fill(Brand.line).frame(width: 1)
-            inspector.frame(width: 265)
+            if model.chatVisible { DiskChatView(chat: model.chat).frame(width: 410) }
+            else { inspector.frame(width: 265) }
         }
     }
     var folderList: some View {
@@ -108,16 +109,23 @@ struct ContentView: View {
             ScrollView {
                 LazyVStack(spacing: 1) {
                     ForEach(model.visibleChildren.prefix(500)) { node in
-                        Button { model.selectedPath = node.path } label: {
-                            HStack(spacing: 9) {
-                                RoundedRectangle(cornerRadius: 2).fill(Brand.color(node.path)).frame(width: 6, height: 18)
-                                Image(systemName: node.directory ? "folder" : "doc").foregroundStyle(Brand.muted)
-                                Text(node.name).lineLimit(1).truncationMode(.middle)
-                                Spacer()
-                                Text(formatBytes(model.allocated ? node.allocated : node.logical)).monospacedDigit().foregroundStyle(.white.opacity(0.75)).frame(width: 85, alignment: .trailing)
-                                if node.directory { Button { model.focus(node) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }.buttonStyle(.plain).help("Focus folder") }
-                            }.font(.system(size: 11)).padding(.horizontal, 9).padding(.vertical, 7).background(model.selectedPath == node.path ? Brand.accent.opacity(0.09) : Color.white.opacity(0.015), in: RoundedRectangle(cornerRadius: 4))
-                        }.buttonStyle(.plain).accessibilityLabel("\(node.name), \(formatBytes(model.allocated ? node.allocated : node.logical)), \(node.directory ? "folder" : "file")")
+                        HStack(spacing: 9) {
+                            Button { model.selectedPath = node.path } label: {
+                                HStack(spacing: 9) {
+                                    RoundedRectangle(cornerRadius: 2).fill(Brand.color(node.path)).frame(width: 6, height: 18)
+                                    Image(systemName: node.directory ? "folder" : "doc").foregroundStyle(Brand.muted)
+                                    Text(node.name).lineLimit(1).truncationMode(.middle)
+                                    Spacer()
+                                    Text(formatBytes(model.allocated ? node.allocated : node.logical)).monospacedDigit().foregroundStyle(.white.opacity(0.75)).frame(width: 85, alignment: .trailing)
+                                }.contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityLabel("\(node.name), \(formatBytes(model.allocated ? node.allocated : node.logical)), \(node.directory ? "folder" : "file")")
+                            if node.directory {
+                                Button { model.focus(node) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }.buttonStyle(.plain).help("Focus folder")
+                            }
+                        }.font(.system(size: 11)).padding(.horizontal, 9).padding(.vertical, 7)
+                            .background(model.selectedPath == node.path ? Brand.accent.opacity(0.09) : Color.white.opacity(0.015), in: RoundedRectangle(cornerRadius: 4))
+                            .contentShape(Rectangle()).contextMenu { SelectionActionMenu(node: node) }
+
                     }
                     if model.visibleChildren.count > 500 { Text("Showing the 500 largest entries. Filter names to narrow the list.").font(.caption).foregroundStyle(Brand.muted) }
                 }
@@ -140,27 +148,12 @@ struct ContentView: View {
                     Divider()
                     Text("ENCLOSING FOLDERS").font(.system(size: 8, weight: .semibold, design: .monospaced)).tracking(1.3).foregroundStyle(Brand.muted)
                     ForEach(ancestors(selected.path), id: \.self) { path in
-                        Button { model.selectedPath = path } label: { HStack { Image(systemName: "folder"); Text(model.scan?.root.find(path)?.name ?? URL(fileURLWithPath: path).lastPathComponent).lineLimit(1); Spacer(); if let n = model.scan?.root.find(path) { Text(formatBytes(n.allocated)).font(.system(size: 9, design: .monospaced)).foregroundStyle(Brand.muted) } }.font(.system(size: 11)) }.buttonStyle(.plain)
+                        Button { model.selectedPath = path } label: { HStack { Image(systemName: "folder"); Text(model.scan?.root.find(path)?.name ?? URL(fileURLWithPath: path).lastPathComponent).lineLimit(1); Spacer(); if let n = model.scan?.root.find(path) { Text(formatBytes(n.allocated)).font(.system(size: 9, design: .monospaced)).foregroundStyle(Brand.muted) } }.font(.system(size: 11)) }.buttonStyle(.plain).contextMenu { if let node = model.scan?.root.find(path) { SelectionActionMenu(node: node) } }
                     }
                     VStack(spacing: 9) {
-                        if selected.directory { Button { model.focus(selected) } label: { Label("Focus this folder", systemImage: "arrow.up.left.and.arrow.down.right").frame(maxWidth: .infinity) } }
-                        if selected.virtual != true {
-                            Button { model.reveal(selected.path) } label: { Label("Reveal in Finder", systemImage: "folder").frame(maxWidth: .infinity) }
-                            Button { model.copy(selected.path) } label: { Label("Copy path", systemImage: "doc.on.doc").frame(maxWidth: .infinity) }
-                        }
-                        if model.scope == .ai {
-                            if let tool = AIStorage.tool(for: selected.path), tool != "Hugging Face" {
-                                Button { model.openAITool() } label: { Label("Manage in owning tool", systemImage: "arrow.up.forward.app").frame(maxWidth: .infinity) }
-                            }
-                            if AIStorage.tool(for: selected.path) == "Claude" {
-                                Button { model.previewClaudeCleanup() } label: { Label("Preview Claude project cleanup…", systemImage: "text.magnifyingglass").frame(maxWidth: .infinity) }.disabled(model.working)
-                            }
-                            Button { model.copyAIReview() } label: { Label("Copy storage review request", systemImage: "text.bubble").frame(maxWidth: .infinity) }.buttonStyle(Studi0ButtonStyle(primary: true))
-                        } else {
-                            Button { model.preview() } label: { Label("Preview cleanup", systemImage: "sparkles").frame(maxWidth: .infinity) }.disabled(model.working || (try? PathSafety.safeRoot(selected.directory ? selected.path : URL(fileURLWithPath: selected.path).deletingLastPathComponent().path)) == nil)
-                        }
-                        if model.scan?.detailDepth != nil, selected.directory, selected.children.isEmpty, selected.files > 0, selected.virtual != true {
-                            Button("Scan folder in detail") { model.detailedScan() }.disabled(model.scanning)
+                        ForEach(model.selectionActions(selected)) { action in
+                            Button(action: action.run) { Label(action.title, systemImage: action.symbol).frame(maxWidth: .infinity) }
+                                .disabled(!action.enabled)
                         }
                     }.controlSize(.small)
                     Text("File sizes can share APFS blocks. Allocated totals are estimates, not guaranteed reclaimable space.").font(.system(size: 10)).foregroundStyle(Brand.muted).fixedSize(horizontal: false, vertical: true)
@@ -171,8 +164,10 @@ struct ContentView: View {
     func focus(_ path: String) { if let node = model.scan?.root.find(path) { model.focus(node) } }
     var folderBreadcrumb: some View {
         HStack(spacing: 9) {
-            Button { model.up() } label: { Image(systemName: "chevron.left").font(.system(size: 12, weight: .medium)).frame(width: 20, height: 24) }
-                .disabled(!model.canGoBack || model.loadingScope).buttonStyle(.plain).accessibilityLabel("Back to parent folder").studi0Help("Go up one folder")
+            if model.canGoBack {
+                Button { model.up() } label: { Image(systemName: "chevron.left").font(.system(size: 12, weight: .medium)).frame(width: 20, height: 24) }
+                    .disabled(model.loadingScope).buttonStyle(.plain).accessibilityLabel("Up one folder").studi0Help("Go up one folder")
+            }
             Image(systemName: "folder").foregroundStyle(Brand.accent)
             Text(model.focused.map { $0.virtual == true || $0.path == "/" ? $0.name : $0.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") } ?? (model.loadingScope ? model.loadingLocation : model.activeFolder?.name ?? model.scope.title))
                 .font(.system(size: 10, design: .monospaced)).lineLimit(1).truncationMode(.middle).frame(minWidth: 80, maxWidth: .infinity, alignment: .leading)
@@ -194,7 +189,10 @@ struct ContentView: View {
                 if model.scope == .development { Button { model.chooseDevelopmentFolder() } label: { Image(systemName: "folder.badge.gearshape") }.studi0Help("Change development folder") }
                 if let folder = model.activeFolder { Button { model.editingFolderID = folder.id } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("Edit folder tab") }
                 Button { model.loadingScope ? model.rescanInstead() : model.scanCurrentScope() } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Rescan current folder").studi0Help(model.folderOffline ? "Reconnect this folder to rescan" : "Rescan current folder").disabled(model.folderOffline)
-                Button { model.chooseFolder() } label: { Label("Scan folder", systemImage: "plus") }.buttonStyle(Studi0ButtonStyle(primary: true))
+                Button { model.scanViewedFolder() } label: { Label("Scan folder", systemImage: "plus") }
+                    .buttonStyle(Studi0ButtonStyle(primary: true)).studi0Help(model.viewedFolderScanHelp)
+                    .disabled(model.loadingScope || model.folderOffline)
+                FolderPickerMenu()
             }
         }.fixedSize()
     }
@@ -211,16 +209,40 @@ struct ContentView: View {
     func detail(_ label: String, _ value: String, help: String? = nil) -> some View {
         HStack(spacing: 5) { Text(label).foregroundStyle(Brand.muted).studi0Help(help); Spacer(); Text(value).monospacedDigit() }.font(.system(size: 11))
     }
+    var footerStatus: String {
+        if model.loadingScope { return "Loading scan…" }
+        if model.scanning { return "Scanning…" }
+        return model.scan.map { $0.complete ? "Scan complete" : "Partial scan" } ?? "Ready to scan"
+    }
+    var footerDetails: String {
+        if model.scanning { return model.progress }
+        guard let scan = model.scan else { return "Choose a folder to map its disk usage." }
+        var details = "\(scan.omitted.formatted()) entries omitted · \(String(format: "%.1f", scan.duration)) seconds\nScanned \(scan.date.formatted(date: .abbreviated, time: .shortened))"
+        if scan.detailDepth != nil { details += "\nDeep folders are summarized. Select a summarized folder and scan it in detail for a breakdown." }
+        return details
+    }
     var footer: some View {
         HStack(spacing: 8) {
-            Circle().fill(model.scanning ? Brand.accent : model.scan?.complete == true ? Color.green.opacity(0.7) : Color.orange).frame(width: 5, height: 5)
-            Text(model.scanning ? model.progress : model.scan.map { "\($0.complete ? "Scan complete" : "Partial scan") · \($0.omitted) omitted · \(String(format: "%.1fs", $0.duration)) · \($0.date.formatted(date: .abbreviated, time: .shortened))" } ?? "Ready to scan")
-            Spacer()
-            if model.scan?.detailDepth != nil { Text("COMPACT DETAIL").help("All readable bytes are counted. Deep folders are summarized to keep large scans responsive. Select a summarized folder and scan it in detail when needed.") }
-            if let count = model.scan?.warnings.count, count > 0 { Button("\(count) scan warnings") { model.message = model.scan?.warnings.joined(separator: "\n\n") }.buttonStyle(.plain).foregroundStyle(.orange) }
-            Text("LOCAL BY DESIGN").tracking(1.5)
-        }.font(.system(size: 9, design: .monospaced)).foregroundStyle(Brand.muted).padding(.horizontal, 24).padding(.vertical, 11).background(Brand.panel)
+            Circle().fill(model.scanning || model.loadingScope ? Brand.accent : model.scan == nil ? Brand.muted : model.scan?.complete == true ? Color.green.opacity(0.7) : Color.orange).frame(width: 5, height: 5)
+            Text(footerStatus).studi0Help(footerDetails)
+            Spacer(minLength: 16)
+            if let scan = model.scan, !model.scanning, !model.loadingScope {
+                Text("Scanned " + scan.date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)))
+                    .studi0Help(scan.date.formatted(date: .complete, time: .shortened))
+                if !scan.warnings.isEmpty {
+                    Rectangle().fill(Brand.line).frame(width: 1, height: 12).padding(.horizontal, 4)
+                    Button { model.message = scan.warnings.joined(separator: "\n\n") } label: {
+                        Label("\(scan.warnings.count) warnings", systemImage: "exclamationmark.triangle")
+                    }.buttonStyle(.plain).foregroundStyle(.orange)
+                }
+            }
+        }
+        .font(.system(size: 10)).foregroundStyle(Brand.muted)
+        .padding(.horizontal, 16).frame(height: 32)
+        .background(Brand.panel)
+        .overlay(alignment: .top) { Rectangle().fill(Brand.line).frame(height: 1) }
     }
+
 }
 struct MetricCard: View {
     let label: String; let value: String; let detail: String; let symbol: String

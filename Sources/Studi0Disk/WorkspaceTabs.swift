@@ -66,12 +66,31 @@ struct WorkspaceTabRail: View {
                         Divider(); Button("Remove tab") { model.closeFolder(folder.id) }
                     }.help(folder.path + (folder.watchMinutes > 0 ? " · Watched every \(folder.watchMinutes) minutes while the app is open. Scanning only." : " · Manual scans"))
                 }
-                Button { model.chooseFolder() } label: { Image(systemName: "plus").font(.system(size: 12)).foregroundStyle(Brand.muted).padding(9) }.buttonStyle(.plain).accessibilityLabel("Add folder tab").disabled(model.scanning)
+                HStack(spacing: 0) {
+                    Button { model.scanViewedFolder() } label: { Image(systemName: "plus").font(.system(size: 12)).foregroundStyle(Brand.muted).padding(9) }
+                        .buttonStyle(.plain).accessibilityLabel("Scan viewed folder in a tab").help(model.viewedFolderScanHelp)
+                        .disabled(model.scanning || model.loadingScope || model.folderOffline)
+                    FolderPickerMenu().environmentObject(model)
+                }
             }.padding(.horizontal, 4)
         }.scrollIndicators(.visible).overlayScrollbars().frame(height: 36).background(Brand.background)
     }
     func tab(name: String, symbol: String, active: Bool, action: @escaping () -> Void) -> some View {
         WorkspaceTab(name: name, symbol: symbol, active: active, action: action)
+    }
+}
+
+struct FolderPickerMenu: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        Menu {
+            Button("Choose another folder…") { model.chooseFolder() }
+        } label: {
+            Image(systemName: "chevron.down").font(.system(size: 9)).foregroundStyle(Brand.muted)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .accessibilityLabel("More folder scan options").help("Choose another folder…")
+        .disabled(model.scanning)
     }
 }
 

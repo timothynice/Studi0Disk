@@ -3,6 +3,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_DIR="$ROOT_DIR/dist/Studi0Disk.app"
 APP_VERSION="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION")"
+SOURCE_REVISION="$(git -C "$ROOT_DIR" rev-parse HEAD)"
 swift build --package-path "$ROOT_DIR" -c release
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$ROOT_DIR/.build/release/Studi0Disk" "$APP_DIR/Contents/MacOS/Studi0Disk"
@@ -21,6 +22,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleShortVersionString</key><string>$APP_VERSION</string>
 <key>CFBundleVersion</key><string>1</string>
+<key>Studi0DiskSourceRevision</key><string>$SOURCE_REVISION</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 <key>NSHighResolutionCapable</key><true/>

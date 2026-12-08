@@ -3,11 +3,13 @@ import AppKit
 import Studi0DiskCore
 
 struct DiskBars: View {
+    @EnvironmentObject var model: AppModel
     let root: DiskNode
     let selected: String?
     let allocated: Bool
     let select: (String) -> Void
     let focus: (String) -> Void
+    let menu: (String) -> NSMenu?
     var nodes: [DiskNode] { StorageCharts.ranked(root, allocated: allocated) }
     var body: some View {
         GeometryReader { geometry in
@@ -26,7 +28,7 @@ struct DiskBars: View {
                                 }.frame(height: 13)
                                 Text(formatBytes(StorageCharts.bytes(node, allocated: allocated))).font(.system(size: 10, design: .monospaced)).monospacedDigit().frame(width: 72, alignment: .trailing)
                             }.font(.system(size: 11)).padding(.horizontal, 12).padding(.vertical, 5).background(node.path == selected ? Brand.accent.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 5)).contentShape(Rectangle())
-                        }.buttonStyle(.plain).simultaneousGesture(TapGesture(count: 2).onEnded { if node.directory { focus(node.path) } })
+                        }.buttonStyle(.plain).contextMenu { SelectionActionMenu(node: node) }.simultaneousGesture(TapGesture(count: 2).onEnded { if node.directory { focus(node.path) } })
                             .help("\(node.name) · \(formatBytes(StorageCharts.bytes(node, allocated: allocated)))\n\(String(format: "%.1f", Double(StorageCharts.bytes(node, allocated: allocated)) / Double(max(1, StorageCharts.bytes(root, allocated: allocated))) * 100))% of this folder. Double-click a folder to focus.")
                     }
                     HStack { Text("0"); Spacer(); Text(formatBytes(maximum)) }.font(.system(size: 9, design: .monospaced)).foregroundStyle(Brand.muted).padding(.leading, min(180, geometry.size.width * 0.27) + 24).padding(.trailing, 96)
@@ -42,10 +44,11 @@ struct DiskOrbit: NSViewRepresentable {
     let allocated: Bool
     let select: (String) -> Void
     let focus: (String) -> Void
+    let menu: (String) -> NSMenu?
     func makeNSView(context: Context) -> OrbitCanvas { let view = OrbitCanvas(); view.setAccessibilityElement(true); view.setAccessibilityRole(.image); return view }
     func updateNSView(_ view: OrbitCanvas, context: Context) {
         if view.root?.path != root.path || view.root?.allocated != root.allocated || view.root?.logical != root.logical || view.root?.newest != root.newest || view.allocated != allocated { view.allocated = allocated; view.sectors = StorageCharts.orbit(root, allocated: allocated) }
-        view.root = root; view.selected = selected; view.select = select; view.focus = focus; view.needsDisplay = true
+        view.root = root; view.selected = selected; view.select = select; view.focus = focus; view.contextMenuForPath = menu; view.needsDisplay = true
     }
 }
 final class OrbitCanvas: NSView {
@@ -56,6 +59,7 @@ final class OrbitCanvas: NSView {
     var sectors: [OrbitSector] = []
     var select: ((String) -> Void)?
     var focus: ((String) -> Void)?
+    var contextMenuForPath: ((String) -> NSMenu?)?
     var tracking: NSTrackingArea?
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -117,6 +121,12 @@ final class OrbitCanvas: NSView {
         toolTip = sector.map { "\($0.path)\n\(formatBytes($0.bytes)) · ring \($0.depth). Click to select; double-click to focus." }; needsDisplay = true
     }
     override func mouseExited(with event: NSEvent) { hovered = nil; needsDisplay = true }
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let p = convert(event.locationInWindow, from: nil)
+        guard let path = hit(event)?.path ?? (hypot(p.x - center.x, p.y - center.y) < inner ? root?.path : nil) else { return nil }
+        selected = path; select?(path); needsDisplay = true
+        return contextMenuForPath?(path)
+    }
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         if let sector = hit(event) { if event.clickCount >= 2 { if let node = root?.find(sector.path) { focus?(node.directory ? node.path : URL(fileURLWithPath: node.path).deletingLastPathComponent().path) } } else { select?(sector.path) } }

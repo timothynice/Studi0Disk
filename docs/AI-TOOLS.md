@@ -1,3 +1,9 @@
+# In-app read-only chat
+
+The inspector now offers **Ask AI about this…** for every selection, also available from right-click menus in Map, Bars, Orbit and folder lists. Choose **AI connections** to use Codex, Claude Code, or an OpenAI-compatible local/remote model. This does not require registering Studi0Disk as an MCP server. See [Inspector chat](../README.md#inspector-chat) for context editing, provider restrictions, and privacy behavior.
+
+The in-app chat has no cleanup integration. It analyzes explicitly shared metadata, notes and text attachments. A fresh folder inspection uses the app’s read-only scanner. External MCP clients remain a separate integration with the tools described below.
+
 # Connect Codex and Claude
 
 Install Studi0Disk at a stable path, preferably `/Applications/Studi0Disk.app`. The **AI Tools** screen generates configuration using its actual bundle path.
@@ -29,8 +35,10 @@ Tools:
 |---|---|---|
 | `disk_status` | none | Free space, settings, quarantine count |
 | `disk_scan` | `path` | Save a read-only filesystem scan; returns summary and coverage |
+| `disk_scope` | `scope` | Activate an existing scope snapshot for inspection and the app |
 | `disk_inspect` | `path` | Inspect any node in the latest scan; up to 200 immediate children |
 | `disk_select` | `path` | Select a node in the running native app |
+| `ai_cleanup_preview` | `path` | Run the owning Claude CLI's read-only cleanup preview; no purge |
 | `cleanup_preview` | `path`, optional `ageDays` (14) | Save exact eligible candidates, no moves |
 | `cleanup_request` | `planID` | Ask the app to show a saved plan for human review |
 | `cleanup_run_rules` | none | Check due rules already authorized locally, honor pause/limits |
