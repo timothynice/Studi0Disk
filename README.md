@@ -1,0 +1,74 @@
+# Studi0Disk
+
+A native macOS disk map and conservative cleanup monitor by Timothy Nice. Inspired by GrandPerspective's enclosing-folder treemap, styled to match the Studi0 family. Built with SwiftUI, AppKit, and Foundation; no third-party runtime or network service.
+
+## Run
+
+macOS 14+, Apple Silicon (the included local build), Xcode / Swift 6.
+
+```sh
+swift test
+./scripts/build-app.sh
+open dist/Studi0Disk.app
+```
+
+The app opens **Full disk** by default and maps the writable startup Data volume. The capacity donut independently shows macOS volume used/free/total. The sealed system volume, APFS snapshots, other mounts and unreadable folders are not enumerated, so mapped bytes need not equal total used space. Full Disk Access is managed in macOS System Settings, never granted by the app.
+
+Switch scope to **Development** for a project breakdown; **Change dev folder** persists your workspace path. **AI storage** groups known Codex, Claude, Ollama, Hugging Face and LM Studio roots by tool, then by their real storage folders. Scope snapshots are cached separately. **Scan folder** opens a custom scope.
+
+**Map / Bars / Orbit** switch a single canvas between the treemap, common-scale ranked horizontal bars, and a folder hierarchy sunburst. Selection and the inspector are shared. Hover help explains allocated/logical sizes and coverage. Full-volume and AI scans count all readable bytes while summarizing deep metadata to limit memory; select a summarized folder and use **Scan folder in detail** when needed. Scans have no entry-count cap by default and can be cancelled; unreadable paths and omitted links/mounts are reported. Directory traversal lists names through POSIX `readdir` and uses `lstat` for sizes without reading file contents.
+
+Click a tile or folder row to inspect it. Use **Enclosing folders** to select the whole project around a file; **Focus this folder** zooms into it. Double-click a file tile to focus its parent. Command-Up selects an enclosing folder; Command-Return focuses it. Allocated and logical views share the same selection. Filesystem hard links are counted once; APFS clones and snapshots mean allocated totals do not guarantee reclaimable space.
+
+## Cleanup
+
+Select a folder and choose **Preview cleanup**, or **Cleanup → Choose scope**. The complete candidate list must be reviewed before a one-off move. AI requests appear in that same screen. Previews expire after an hour and every candidate is rechecked immediately before moving.
+
+Targets are limited to specific folders inside your home (not your whole home, Library, Trash, or agent settings). Only Git projects and confirmed caches qualify:
+
+- Root Swift `.build` with `Package.swift` and `workspace-state.json`.
+- Project-local `DerivedData*` (including `.codex-dev/DerivedData*`) with `Build` and `info.plist`.
+- Confirmed root Xcode `build` with `info.plist` and an Xcode project/workspace.
+- `.xcresult` under a project's `.codex-dev`.
+
+Untracked status, age of every descendant, directory identity, open files, active build processes, symlinks, unreadable content, and release archives are checked. Source checkouts containing `.git`, dependency directories, `.xcarchive`, `.dmg`, `.ipa`, and signing keys are excluded. Unknown `build` folders are preserved. A scope search is bounded to eight directory levels and 20,000 directories.
+
+**Quarantine is recoverable and does not free disk space.** Restore in Cleanup, or move an item to macOS Trash and empty Trash yourself in Finder. Regenerated caches are never overwritten during restoration. For unattended reclamation, Automation offers an explicit permanent-expiry authorization with at least seven days of quarantine retention and a 20 GB per-check limit. Expiry is off by default.
+
+## Background rules
+
+In Automation, add an exact scope, configure retention (minimum seven days), interval, free-space / cache-size thresholds, and per-run cap. Save review-only or explicitly authorize automatic quarantine. Triggers use **OR**: low free space or large eligible caches. Plans exceeding the cap are deferred as a whole, not partially executed. Pause is rechecked before every automatic operation; editing/removing a rule revokes its in-flight authorization.
+
+While the app is open, it checks enabled rules every 15 minutes. **Install monitor** creates a user LaunchAgent checking every 15 minutes. Each rule honors its own interval. It works while the app is closed, after login; it does not wake the Mac or run while logged out. Due checks resume after sleep/login. **Remove monitor** unloads and removes it. No monitor or rule is installed/enabled by default. A global pause also stops quarantine expiry.
+
+The append-only local journal records intent, completion, skip/defer reasons, estimated bytes, and observed volume free space. Activity shows the latest 500 events. Logs and previews currently have no automatic retention; they can grow over time. Snapshots use native LZFSE compression; MCP servers cache the decoded map until it changes. Rules, previews, snapshots, quarantine, and logs live in `~/Library/Application Support/Studi0Disk`, with owner-only permissions. LaunchAgent: `~/Library/LaunchAgents/com.studi0disk.monitor.plist`.
+
+## AI tools
+
+See [AI setup and tool reference](docs/AI-TOOLS.md). The bundled `Contents/MacOS/diskctl` is a CLI and stdio MCP server. It shares the app's local state and never opens a network listener. AI clients can inspect, select, preview, request review, run already authorized due rules, read activity, and pause. There is no AI tool for creating/enabling rules, approving one-off plans, restoring/moving arbitrary files, enabling expiry, or emptying Trash. This is an application boundary, not isolation from other local programs running as the same user.
+
+## Download distribution
+
+```sh
+CODESIGN_IDENTITY='Developer ID Application: Your Name (TEAM_ID)' ./scripts/package-release.sh
+```
+
+Produces `.app`, `.zip`, `.dmg`, and checksums in `dist`. Default builds use ad-hoc signing; set a Developer ID identity for signed builds. Set `NOTARYTOOL_PROFILE` to an existing keychain profile to submit and staple both app and DMG for public distribution. Signing alone does not mean notarized. These scripts do not target the Mac App Store. Build on Intel or adapt SwiftPM architecture flags for an Intel/universal release; the downloadable artifact is arm64.
+
+## Verification
+
+The test suite uses disposable fixtures, including real Git repositories, to check size accounting, hard links, scan limits/cancellation, protected scopes, tracked/recent/release data, symlinks, quarantine/restore, overwrite prevention, changed plans, authorization revocation, pause, schedule intervals, expiry, open-file/build gates, locking, and treemap geometry. Build/open-file detection is injected in unit tests for deterministic safety cases; production uses `ps` and `lsof`. See `scripts/smoke-mcp.py` for stdio/CLI integration checks.
+
+## Limits
+
+This is a conservative local release. It does not yet handle browser code-sign clones, system-wide caches, arbitrary custom cleanup commands, source dependencies, Docker, or cloud cleanup. No privileged helper, Full Disk Access bypass, deletion of source, or general remote shell is provided. Build/open-file checks are conservative observations, not a filesystem transaction with other applications; a process can start between checks. Permission failures and unsafe/changed paths defer work. Recovery is available until explicit quarantine expiry or until you empty Trash.
+
+Local client registration (backs up existing configurations and preserves other servers):
+
+```sh
+python3 scripts/connect-ai.py
+```
+
+## License
+
+MIT License. See [LICENSE](LICENSE).

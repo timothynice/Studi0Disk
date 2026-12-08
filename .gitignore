@@ -1,0 +1,22 @@
+.build/
+dist/
+.DS_Store
+.swiftpm/
+
+# Local review captures, scan details, and development artifacts
+.codex-dev/
+docs/review/
+docs/VALIDATION.md
+
+# Local credentials and signing material
+.env
+.env.*
+!.env.example
+*.p8
+*.p12
+*.pfx
+*.key
+*.pem
+*.mobileprovision
+*.provisionprofile
+__pycache__/
