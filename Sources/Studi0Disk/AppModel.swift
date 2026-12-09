@@ -39,6 +39,8 @@ import Studi0DiskCore
     @Published var message: String?
     @Published var settings = Settings()
     @Published var plan: CleanupPlan?
+    @Published var itemAssessment: ItemCleanupAssessment?
+    var itemScanner: DiskScanner?
     @Published var activities: [Activity] = []
     @Published var receipts: [QuarantineReceipt] = []
     @Published var search = ""
@@ -301,23 +303,45 @@ import Studi0DiskCore
     func preview(_ path: String? = nil, days: Int = 14) {
         let root = path ?? (selected?.directory == true ? selected?.path : URL(fileURLWithPath: selected?.path ?? "").deletingLastPathComponent().path)
         guard let root, !root.isEmpty, !root.contains("/@studi0disk/"), !working else { return }
-        section = "Cleanup"; working = true
+        section = "Cleanup"; working = true; itemAssessment = nil
         Task {
             do { plan = try await Task.detached(priority: .utility) { [store] in try CleanupEngine(store: store).preview(root: root, ageDays: days) }.value }
             catch { message = error.localizedDescription }
             working = false; refresh()
         }
     }
-    func executePlan() {
-        guard let plan, !working, !plan.candidates.isEmpty else { return }
+    func assessCleanup(_ path: String? = nil) {
+        guard let path = path ?? selected?.path, !working else { return }
+        section = "Cleanup"; working = true; plan = nil; itemAssessment = nil
+        let scanner = DiskScanner(); itemScanner = scanner
+        Task {
+            do { itemAssessment = try await Task.detached(priority: .utility) { [store] in try CleanupEngine(store: store).assessItem(path, scanner: scanner) }.value }
+            catch { message = error.localizedDescription }
+            itemScanner = nil; working = false
+        }
+    }
+    func cleanItem(_ item: ItemCleanupAssessment, choice: CleanupDisposition) {
+        guard itemAssessment?.id == item.id, !working, choice != .skip else { return }
         working = true
         Task {
             do {
-                let count = try await Task.detached(priority: .utility) { [store] in try CleanupEngine(store: store).quarantine(plan, maximumBytes: max(plan.bytes, 1)).count }.value
-                message = "\(count) caches moved to quarantine. You can restore them below. Quarantine does not reclaim disk space."
+                let result = try await Task.detached(priority: .utility) { [store] in try CleanupEngine(store: store).performItemCleanup(item, choice: choice) }.value
+                message = result.deleted > 0 ? "Item permanently deleted. Its \(formatBytes(result.deletedBytes)) allocated size is an estimate; APFS sharing and snapshots affect reclaimed space." : "Moved to recoverable quarantine. This move does not free disk space. Automatic expiry will never remove this manually selected item."
+                itemAssessment = nil
+            } catch { message = error.localizedDescription + " Check Activity and Quarantine for any completed actions or recovery data." }
+            working = false; refresh()
+        }
+    }
+    func executePlan(_ plan: CleanupPlan, choices: [String: CleanupDisposition]) {
+        guard self.plan?.id == plan.id, !working, !plan.candidates.isEmpty else { return }
+        working = true
+        Task {
+            do {
+                let result = try await Task.detached(priority: .utility) { [store] in try CleanupEngine(store: store).execute(plan, choices: choices, maximumBytes: max(plan.bytes, 1)) }.value
+                message = "\(result.deleted) items permanently deleted (\(formatBytes(result.deletedBytes)) allocated estimate); \(result.receipts.count) quarantined for recovery; \(result.skipped) left in place or deferred. Quarantine does not free space. Actual reclaimed space depends on APFS sharing and snapshots."
                 self.plan = nil
                 scanCurrentScope()
-            } catch { message = error.localizedDescription }
+            } catch { message = error.localizedDescription + " Earlier actions may have completed. Check Activity and Quarantine before retrying." }
             working = false; refresh()
         }
     }
@@ -327,8 +351,8 @@ import Studi0DiskCore
     func trash(_ receipt: QuarantineReceipt) {
         do {
             try store.locked {
-                guard PathSafety.canonical(receipt.stored) == receipt.stored, PathSafety.contains(receipt.stored, in: store.base.appendingPathComponent("quarantine").path) else { throw DiskError.message("Quarantine path changed.") }
-                try store.audit(Activity("trash intent", "Moving quarantined cache to macOS Trash.", paths: [receipt.stored]))
+                _ = try CleanupEngine(store: store).validatedReceipt(receipt)
+                try store.audit(Activity("trash intent", "Moving quarantined item to macOS Trash.", paths: [receipt.stored]))
                 try FileManager.default.trashItem(at: URL(fileURLWithPath: receipt.stored), resultingItemURL: nil)
                 try store.audit(Activity("trashed", "Moved cache to Trash. Empty Trash in Finder to reclaim space.", paths: [receipt.stored], bytes: receipt.bytes))
             }

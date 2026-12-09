@@ -66,31 +66,14 @@ struct WorkspaceTabRail: View {
                         Divider(); Button("Remove tab") { model.closeFolder(folder.id) }
                     }.help(folder.path + (folder.watchMinutes > 0 ? " · Watched every \(folder.watchMinutes) minutes while the app is open. Scanning only." : " · Manual scans"))
                 }
-                HStack(spacing: 0) {
-                    Button { model.scanViewedFolder() } label: { Image(systemName: "plus").font(.system(size: 12)).foregroundStyle(Brand.muted).padding(9) }
-                        .buttonStyle(.plain).accessibilityLabel("Scan viewed folder in a tab").help(model.viewedFolderScanHelp)
-                        .disabled(model.scanning || model.loadingScope || model.folderOffline)
-                    FolderPickerMenu().environmentObject(model)
-                }
+                Button { model.scanViewedFolder() } label: { Image(systemName: "plus").font(.system(size: 12)).foregroundStyle(Brand.muted).padding(9) }
+                    .buttonStyle(.plain).accessibilityLabel("Scan viewed folder in a tab").help(model.viewedFolderScanHelp)
+                    .disabled(model.scanning || model.loadingScope || model.folderOffline)
             }.padding(.horizontal, 4)
         }.scrollIndicators(.visible).overlayScrollbars().frame(height: 36).background(Brand.background)
     }
     func tab(name: String, symbol: String, active: Bool, action: @escaping () -> Void) -> some View {
         WorkspaceTab(name: name, symbol: symbol, active: active, action: action)
-    }
-}
-
-struct FolderPickerMenu: View {
-    @EnvironmentObject var model: AppModel
-    var body: some View {
-        Menu {
-            Button("Choose another folder…") { model.chooseFolder() }
-        } label: {
-            Image(systemName: "chevron.down").font(.system(size: 9)).foregroundStyle(Brand.muted)
-        }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .accessibilityLabel("More folder scan options").help("Choose another folder…")
-        .disabled(model.scanning)
     }
 }
 
@@ -118,7 +101,7 @@ private struct WorkspaceTab: View {
             .padding(.horizontal, 12).padding(.vertical, 9)
             .contentShape(Rectangle())
             .overlay(alignment: .bottom) {
-                if active { Rectangle().fill(Brand.accent).frame(height: 2).padding(.horizontal, 12) }
+                if active { Capsule().fill(Brand.accent).frame(height: 1.5).padding(.horizontal, 12) }
             }
         }
         .buttonStyle(.plain)

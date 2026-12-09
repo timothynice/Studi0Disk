@@ -2,6 +2,8 @@
 
 The inspector now offers **Ask AI about this…** for every selection, also available from right-click menus in Map, Bars, Orbit and folder lists. Choose **AI connections** to use Codex, Claude Code, or an OpenAI-compatible local/remote model. This does not require registering Studi0Disk as an MCP server. See [Inspector chat](../README.md#inspector-chat) for context editing, provider restrictions, and privacy behavior.
 
+The native **Review cleanup…** action separately assesses any selected file or folder. It requires local review for generic items; there is no MCP tool to approve or execute one-off permanent deletion or general-file quarantine. Manually quarantined general items are excluded from automatic expiry. Explicitly authorized risk-based build rules can permanently remove verified rebuildable caches; older rules retain their quarantine-only authorization.
+
 The in-app chat has no cleanup integration. It analyzes explicitly shared metadata, notes and text attachments. A fresh folder inspection uses the app’s read-only scanner. External MCP clients remain a separate integration with the tools described below.
 
 # Connect Codex and Claude

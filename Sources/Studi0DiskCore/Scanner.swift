@@ -35,7 +35,7 @@ public final class DiskScanner: @unchecked Sendable {
     public func scan(_ path: String, limit: Int = .max, storedDepth: Int? = nil, presentationRoot: String? = nil, partial: (@Sendable (ScanSnapshot) -> Void)?, progress: (@Sendable (Int, String) -> Void)? = nil) throws -> ScanSnapshot {
         let started = Date(), root = PathSafety.canonical(path)
         var rootStat = stat()
-        guard lstat(root, &rootStat) == 0, (rootStat.st_mode & S_IFMT) == S_IFDIR else { throw DiskError.message("Cannot read folder: \(root)") }
+        guard lstat(root, &rootStat) == 0, [S_IFDIR, S_IFREG].contains(rootStat.st_mode & S_IFMT) else { throw DiskError.message("Cannot read file or folder: \(root)") }
         var count = 0, omitted = 0, warnings: [String] = [], seen = Set<String>(), complete = true
         func visit(_ path: String, _ depth: Int = 0) -> DiskNode? {
             autoreleasepool {
@@ -48,7 +48,7 @@ public final class DiskScanner: @unchecked Sendable {
             guard st.st_dev == rootStat.st_dev else { omitted += 1; return nil }
             count += 1
             if count % 2000 == 0 { progress?(count, path) }
-            let modified = Date(timeIntervalSince1970: Double(st.st_mtimespec.tv_sec))
+            let modified = Date(timeIntervalSince1970: Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1_000_000_000)
             let displayPath = presentationRoot.map { base in
                 let suffix = String(path.dropFirst(root.count))
                 return base == "/" ? (suffix.isEmpty ? "/" : suffix) : base + suffix

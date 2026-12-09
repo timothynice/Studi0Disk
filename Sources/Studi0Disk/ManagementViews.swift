@@ -16,55 +16,95 @@ struct PageIntro: View {
 struct CleanupView: View {
     @EnvironmentObject var model: AppModel
     @State private var confirm = false
+    @State private var choices: [String: CleanupDisposition] = [:]
+    @State private var reviewedPlan: CleanupPlan?
+    @State private var reviewedChoices: [String: CleanupDisposition] = [:]
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                PageIntro(symbol: "shield.lefthalf.filled", title: "A preview is a plan, never a deletion.", text: "Only verified, untracked Xcode and Swift build caches in Git projects qualify. Recent files, source, release archives, linked folders, and active builds are protected. Caches move into recoverable quarantine first.")
+                PageIntro(symbol: "shield.lefthalf.filled", title: "Understand the impact. Choose the cleanup.", text: "Inspect any file or folder. Verified disposable output can be deleted permanently, uncertain items stay put until you choose, and original data or history gets recoverable quarantine. Each assessment explains what may be affected. System and security-critical items remain protected.")
                 HStack {
                     Text("CLEANUP PREVIEW").font(.system(size: 10, weight: .medium, design: .monospaced)).tracking(2)
                     Spacer()
                     if model.working { ProgressView().controlSize(.small); Text("Checking safety…").font(.caption).foregroundStyle(Brand.muted) }
-                    Button("Preview selected folder") { model.preview() }.disabled(model.selected == nil || model.working)
-                    Button("Choose scope…") { chooseScope() }.disabled(model.working)
+                    if model.itemScanner != nil { Button("Cancel inspection") { model.itemScanner?.cancel() } }
+                    Button("Inspect selected item") { model.assessCleanup() }.disabled(model.selected == nil || model.selected?.virtual == true || model.working)
+                    Button("Choose file or folder…") { chooseItem() }.disabled(model.working)
+                    Button("Find build artifacts…") { chooseScope() }.disabled(model.working)
                 }
+                if let item = model.itemAssessment { ItemCleanupCard(item: item).id(item.id) }
                 if let plan = model.plan {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 7) {
                             Text(formatBytes(plan.bytes)).font(.system(size: 34, weight: .light, design: .rounded))
-                            Text("\(plan.candidates.count) eligible caches · untouched for \(plan.ageDays)+ days").font(.system(size: 12)).foregroundStyle(Brand.muted)
+                            Text("\(plan.candidates.count) eligible items · untouched for \(plan.ageDays)+ days").font(.system(size: 12)).foregroundStyle(Brand.muted)
                             Text(plan.root).font(.system(size: 10, design: .monospaced)).foregroundStyle(Brand.muted).textSelection(.enabled)
                         }
                         Spacer()
-                        Button("Review & quarantine…") { confirm = true }.buttonStyle(Studi0ButtonStyle(primary: true)).disabled(plan.candidates.isEmpty || model.working)
+                        Button("Review cleanup…") {
+                            reviewedPlan = plan
+                            reviewedChoices = Dictionary(uniqueKeysWithValues: plan.candidates.map { ($0.path, choices[$0.path] ?? $0.risk.recommended) })
+                            confirm = true
+                        }.buttonStyle(Studi0ButtonStyle(primary: true)).disabled(plan.candidates.allSatisfy { (choices[$0.path] ?? $0.risk.recommended) == .skip } || model.working)
                     }
                     ForEach(plan.candidates) { item in
-                        HStack(spacing: 12) {
-                            Image(systemName: "shippingbox").foregroundStyle(Brand.accent)
-                            VStack(alignment: .leading, spacing: 4) { Text(item.kind).font(.system(size: 12, weight: .medium)); Text(item.path).font(.system(size: 10, design: .monospaced)).foregroundStyle(Brand.muted).textSelection(.enabled); Text("Last changed \(item.newest.formatted(date: .abbreviated, time: .shortened))").font(.system(size: 10)).foregroundStyle(Brand.muted) }
-                            Spacer(); Text(formatBytes(item.bytes)).font(.system(size: 13, design: .monospaced))
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text(item.kind).font(.system(size: 13, weight: .medium))
+                                Spacer(); Text(formatBytes(item.bytes)).font(.system(size: 13, design: .monospaced))
+                            }
+                            Text(item.path).font(.system(size: 10, design: .monospaced)).foregroundStyle(Brand.muted).textSelection(.enabled)
+                            Text(item.risk.title).font(.system(size: 11, weight: .semibold)).foregroundStyle(item.risk == .rebuildable ? Brand.accent : .orange)
+                            Text(item.risk.impact).font(.system(size: 12)).foregroundStyle(Brand.muted).fixedSize(horizontal: false, vertical: true)
+                            HStack(spacing: 18) {
+                                ForEach(item.risk.choices, id: \.self) { choice in
+                                    Button { choices[item.path] = choice } label: {
+                                        Label(choice.title, systemImage: (choices[item.path] ?? item.risk.recommended) == choice ? "largecircle.fill.circle" : "circle")
+                                    }.buttonStyle(.plain).font(.system(size: 11))
+                                        .foregroundStyle((choices[item.path] ?? item.risk.recommended) == choice ? Brand.accent : Brand.muted)
+                                        .accessibilityAddTraits((choices[item.path] ?? item.risk.recommended) == choice ? .isSelected : [])
+                                }
+                            }.disabled(model.working)
+                            Text("Last changed \(item.newest.formatted(date: .abbreviated, time: .shortened))").font(.system(size: 10)).foregroundStyle(Brand.muted)
                         }.padding(14).background(Brand.panel, in: RoundedRectangle(cornerRadius: 7))
                     }
                     if plan.candidates.isEmpty { Text("Nothing eligible in this scope. Newer or ambiguous files stay in place.").foregroundStyle(Brand.muted).padding(.vertical, 15) }
                     ForEach(plan.notes, id: \.self) { Text($0).font(.system(size: 11)).foregroundStyle(Brand.muted) }
-                } else {
-                    Text("Select a project in the map or choose a specific folder to preview old build artifacts.").font(.system(size: 13)).foregroundStyle(Brand.muted).padding(.vertical, 24)
+                } else if model.itemAssessment == nil && !model.working {
+                    Text("Select any file or folder in the map, or choose an item to inspect its cleanup options.").font(.system(size: 13)).foregroundStyle(Brand.muted).padding(.vertical, 24)
                 }
                 Divider()
                 HStack { Text("RECOVERABLE QUARANTINE").font(.system(size: 10, weight: .medium, design: .monospaced)).tracking(2); Spacer(); Text("\(model.receipts.count) items").font(.caption).foregroundStyle(Brand.muted) }
-                Text("Quarantined data still occupies space. Restore it here, or move it to Trash and empty Trash in Finder. For unattended reclamation, explicitly enable quarantine expiry under Automation.").font(.system(size: 11)).foregroundStyle(Brand.muted)
+                Text(model.settings.expiryEnabled ? "Automatic expiry is enabled: eligible build-cache quarantine can be permanently removed after \(model.settings.quarantineDays) days while automation is running." : "Automatic expiry of build artifacts is off.").font(.system(size: 11)).foregroundStyle(model.settings.expiryEnabled ? .orange : Brand.muted)
+                Text("Manually selected general files and folders never expire automatically.").font(.system(size: 11)).foregroundStyle(Brand.muted)
+                Text("Quarantined data still occupies space. Restore it here, or move it to Trash and empty Trash in Finder. For eligible build artifacts, permanent expiry can be separately enabled under Automation.").font(.system(size: 11)).foregroundStyle(Brand.muted)
                 ForEach(model.receipts) { receipt in
                     HStack(spacing: 15) {
-                        VStack(alignment: .leading, spacing: 5) { Text(URL(fileURLWithPath: receipt.original).lastPathComponent).font(.system(size: 13, weight: .medium)); Text(receipt.original).font(.system(size: 10, design: .monospaced)).foregroundStyle(Brand.muted).textSelection(.enabled); Text("\(formatBytes(receipt.bytes)) · \(receipt.date.formatted())").font(.caption).foregroundStyle(Brand.muted) }
+                        VStack(alignment: .leading, spacing: 5) { Text(URL(fileURLWithPath: receipt.original).lastPathComponent).font(.system(size: 13, weight: .medium)); Text(receipt.original).font(.system(size: 10, design: .monospaced)).foregroundStyle(Brand.muted).textSelection(.enabled); Text("\(formatBytes(receipt.bytes)) · \(receipt.date.formatted())").font(.caption).foregroundStyle(Brand.muted); if receipt.manualItem == true { Text("Manual recovery · no automatic expiry").font(.caption).foregroundStyle(Brand.accent) } }
                         Spacer(); Button("Restore") { model.restore(receipt) }; Button("Move to Trash") { model.trash(receipt) }
                     }.padding(14).background(Brand.panel, in: RoundedRectangle(cornerRadius: 8))
                 }
                 if model.receipts.isEmpty { Text("No quarantined items.").font(.caption).foregroundStyle(Brand.muted) }
             }.padding(28)
         }
-        .confirmationDialog("Quarantine \(model.plan?.candidates.count ?? 0) verified caches?", isPresented: $confirm, titleVisibility: .visible) {
-            Button("Move \(formatBytes(model.plan?.bytes ?? 0)) to quarantine") { model.executePlan() }
+        .onChange(of: model.plan?.id) { _, _ in choices = [:] }
+        .confirmationDialog("Apply these cleanup choices?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Apply cleanup", role: .destructive) {
+                if let reviewedPlan { model.executePlan(reviewedPlan, choices: reviewedChoices) }
+            }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("The exact paths listed in this preview will be rechecked before each move. You can restore them later. This step does not reclaim disk space.") }
+        } message: { Text(confirmationSummary) }
+    }
+    var confirmationSummary: String {
+        guard let plan = reviewedPlan else { return "No preview selected." }
+        func items(_ action: CleanupDisposition) -> [Candidate] { plan.candidates.filter { reviewedChoices[$0.path] == action } }
+        let deleted = items(.delete), quarantined = items(.quarantine)
+        return "Delete permanently: \(deleted.count) items · \(formatBytes(deleted.reduce(0) { $0 + $1.bytes })). These cannot be restored in Studi0Disk.\nQuarantine: \(quarantined.count) items · \(formatBytes(quarantined.reduce(0) { $0 + $1.bytes })). Recoverable; this move does not free space.\nLeave in place: \(items(.skip).count) items.\nScope: \(plan.root)\nThe listed paths are rechecked before acting. Actual freed space can differ because of APFS sharing and snapshots."
+    }
+    func chooseItem() {
+        let panel = NSOpenPanel(); panel.canChooseFiles = true; panel.canChooseDirectories = true; panel.allowsMultipleSelection = false
+        panel.message = "Inspect cleanup risk and impact. Choosing an item does not change it."
+        if panel.runModal() == .OK, let url = panel.url { model.assessCleanup(url.path) }
     }
     func chooseScope() {
         let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true
@@ -78,9 +118,9 @@ struct AutomationView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                PageIntro(symbol: "slider.horizontal.3", title: "An allowlist, with a pause button.", text: "Rules run only in their selected folder. A check runs at the chosen interval and triggers when either free space falls below its limit or eligible caches exceed their threshold. Automatic mode can quarantine verified caches; review mode only records a preview.")
+                PageIntro(symbol: "slider.horizontal.3", title: "An allowlist, with a pause button.", text: "Rules run only in their selected folder. A check runs at the chosen interval and triggers when either free space falls below its limit or eligible caches exceed their threshold. Risk-based automatic mode deletes rebuildable caches, leaves derived data for review, and quarantines diagnostic history. Older quarantine-only rules keep their original behavior; review mode only records a preview.")
                 HStack {
-                    VStack(alignment: .leading, spacing: 6) { Text(model.settings.paused ? "All automation is paused" : "Automation is enabled").font(.system(size: 16, weight: .medium)); Text("Pause is checked again before every automatic move or expiry.").font(.system(size: 11)).foregroundStyle(Brand.muted) }
+                    VStack(alignment: .leading, spacing: 6) { Text(model.settings.paused ? "All automation is paused" : "Automation is enabled").font(.system(size: 16, weight: .medium)); Text("Pause is checked again before automatic deletion, quarantine or expiry.").font(.system(size: 11)).foregroundStyle(Brand.muted) }
                     Spacer()
                     Button(model.settings.paused ? "Resume monitoring" : "Pause all") { model.settings.paused.toggle(); model.saveSettings() }.buttonStyle(Studi0ButtonStyle(primary: true))
                 }.padding(20).background(Brand.panel, in: RoundedRectangle(cornerRadius: 9))
@@ -105,7 +145,7 @@ struct AutomationView: View {
                     if model.settings.expiryEnabled { Button("Disable expiry") { model.settings.expiryEnabled = false; model.saveSettings() } }
                     else { Button("Enable permanent expiry…") { confirmExpiry = true } }
                 }.padding(20).background(Brand.panel, in: RoundedRectangle(cornerRadius: 9))
-                Text("No rules are enabled by default. Source files, dependencies, archives, browser profiles, and arbitrary folders are never cleanup targets. macOS privacy access may need to be granted separately for protected folders.").font(.system(size: 11)).foregroundStyle(Brand.muted)
+                Text("No rules are enabled by default. Background rules only target verified build artifacts. General files and folders require their own explicit local review in Cleanup. macOS privacy access may need to be granted separately for protected folders.").font(.system(size: 11)).foregroundStyle(Brand.muted)
             }.padding(28)
         }
         .confirmationDialog("Enable permanent quarantine expiry?", isPresented: $confirmExpiry, titleVisibility: .visible) {
@@ -132,9 +172,13 @@ struct RuleEditor: View {
                 VStack(alignment: .leading, spacing: 12) {
                     number("Free space below (GB)", $rule.freeSpaceBelowGB)
                     number("OR eligible caches above (GB)", $rule.candidateAboveGB)
-                    StudioSegments(items: ["Review", "Automatic"], selection: Binding(get: { rule.automatic ? "Automatic" : "Review" }, set: { rule.automatic = $0 == "Automatic" })).help("Review only records a preview. Automatic quarantine requires explicit authorization when saved.")
+                    StudioSegments(items: ["Review", "Automatic"], selection: Binding(get: { rule.automatic ? "Automatic" : "Review" }, set: { rule.automatic = $0 == "Automatic" })).help("Review only records a preview. Automatic cleanup requires explicit authorization when saved.")
                 }
             }.font(.system(size: 11))
+            if rule.automatic {
+                Toggle("Use risk-based cleanup", isOn: Binding(get: { rule.riskBasedCleanup == true }, set: { rule.riskBasedCleanup = $0 })).toggleStyle(Studi0ToggleStyle())
+                Text(rule.riskBasedCleanup == true ? "Permanently delete rebuildable caches. Leave derived data for your choice. Quarantine test-result history. Deletion cannot be undone here." : "Quarantine only: preserve the original recovery-first behavior for every eligible item.").font(.system(size: 11)).foregroundStyle(Brand.muted)
+            }
             HStack {
                 Text(rule.lastRun.map { "Last check: \($0.formatted())" } ?? "Never checked").font(.system(size: 10)).foregroundStyle(Brand.muted)
                 Spacer(); Button("Preview scope") { model.preview(rule.root, days: rule.minimumAgeDays) }
@@ -142,9 +186,9 @@ struct RuleEditor: View {
                 Button("Save rule") { if rule.enabled && rule.automatic { confirmAutomatic = true } else { save() } }.buttonStyle(Studi0ButtonStyle(primary: true))
             }
         }.padding(20).background(Brand.panel, in: RoundedRectangle(cornerRadius: 10))
-        .confirmationDialog("Authorize automatic quarantine for this scope?", isPresented: $confirmAutomatic, titleVisibility: .visible) {
+        .confirmationDialog("Authorize automatic cleanup for this scope?", isPresented: $confirmAutomatic, titleVisibility: .visible) {
             Button("Authorize and save") { save() }; Button("Cancel", role: .cancel) {}
-        } message: { Text("Scope: \(rule.root)\nKeep \(rule.minimumAgeDays) days. Maximum \(rule.maximumGB.formatted()) GB per run, every \(rule.intervalHours) hours. Trigger: free space below \(rule.freeSpaceBelowGB.formatted()) GB OR eligible caches above \(rule.candidateAboveGB.formatted()) GB. Only verified caches are eligible. AI tools can run due rules but cannot expand this authorization.") }
+        } message: { Text("Scope: \(rule.root)\nKeep \(rule.minimumAgeDays) days. Maximum \(rule.maximumGB.formatted()) GB per run, every \(rule.intervalHours) hours. Trigger: free space below \(rule.freeSpaceBelowGB.formatted()) GB OR eligible caches above \(rule.candidateAboveGB.formatted()) GB. Policy: \(rule.riskBasedCleanup == true ? "Permanently delete rebuildable caches; leave derived data for review; quarantine diagnostic history. Permanent deletion cannot be undone here." : "Quarantine all eligible items; no immediate permanent deletion.") AI tools can run due rules but cannot expand this authorization.") }
     }
     func number(_ title: String, _ value: Binding<Double>) -> some View {
         HStack { Text(title); Spacer(); TextField("GB", value: value, format: .number).textFieldStyle(.plain).padding(7).background(Brand.background, in: RoundedRectangle(cornerRadius: 5)).overlay(RoundedRectangle(cornerRadius: 5).stroke(Brand.line)).frame(width: 70) }

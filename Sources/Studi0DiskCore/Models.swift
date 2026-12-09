@@ -46,13 +46,15 @@ public struct CleanupRule: Codable, Identifiable, Sendable, Equatable {
     public var root: String
     public var enabled = false
     public var automatic = false
+    // Missing in older rules: retain their original quarantine-only authorization.
+    public var riskBasedCleanup: Bool? = nil
     public var intervalHours = 24
     public var minimumAgeDays = 14
     public var freeSpaceBelowGB: Double = 50
     public var candidateAboveGB: Double = 5
     public var maximumGB: Double = 20
     public var lastRun: Date?
-    public init(name: String, root: String) { self.name = name; self.root = root }
+    public init(name: String, root: String) { self.name = name; self.root = root; riskBasedCleanup = true }
 }
 public struct Settings: Codable, Sendable {
     public var rules: [CleanupRule] = []
@@ -71,6 +73,55 @@ public struct Candidate: Codable, Identifiable, Sendable {
     public var newest: Date
     public var inode: UInt64
     public var device: UInt64
+    public var risk: CleanupRisk {
+        switch kind {
+        case "Swift build cache", "Xcode build cache": return .rebuildable
+        case "Xcode derived data": return .review
+        default: return .history
+        }
+    }
+}
+public enum CleanupDisposition: String, Codable, CaseIterable, Sendable {
+    case skip, delete, quarantine
+    public var title: String {
+        switch self {
+        case .skip: return "Leave in place"
+        case .delete: return "Delete permanently"
+        case .quarantine: return "Quarantine"
+        }
+    }
+}
+public enum CleanupRisk: String, Sendable {
+    case rebuildable, review, history, personal, uncertain
+    public var title: String {
+        switch self {
+        case .rebuildable: return "Rebuildable · lower risk"
+        case .review: return "Your choice · review impact"
+        case .history, .personal: return "Recovery recommended · higher risk"
+        case .uncertain: return "Your choice · uncertain impact"
+        }
+    }
+    public var impact: String {
+        switch self {
+        case .rebuildable: return "Verified old, untracked build output. The next build will regenerate it and may take longer or download dependencies. Permanent deletion cannot be undone here."
+        case .review: return "Derived data can include build products, indexes and diagnostic logs. Builds and indexing can regenerate, but original logs may be lost. Choose what to do; it stays in place by default."
+        case .personal: return "This may contain personal data, application state or original work that cannot be regenerated. Quarantine preserves a recovery option; moving it can still affect the apps that use it."
+        case .uncertain: return "This may be disposable, but its owner and dependencies are not verified. Review the impact before choosing deletion or quarantine; it stays in place by default."
+        case .history: return "Test results preserve the original run's diagnostics and attachments. Rerunning tests does not recreate that history. Keep a recovery copy in quarantine before deciding to remove it."
+        }
+    }
+    public var recommended: CleanupDisposition {
+        switch self { case .rebuildable: return .delete; case .review, .uncertain: return .skip; case .history, .personal: return .quarantine }
+    }
+    public var choices: [CleanupDisposition] {
+        (self == .history || self == .personal) ? [.skip, .quarantine] : [.skip, .delete, .quarantine]
+    }
+}
+public struct CleanupOutcome: Sendable {
+    public var deleted = 0
+    public var deletedBytes: Int64 = 0
+    public var receipts: [QuarantineReceipt] = []
+    public var skipped = 0
 }
 public struct CleanupPlan: Codable, Identifiable, Sendable {
     public var id = UUID()

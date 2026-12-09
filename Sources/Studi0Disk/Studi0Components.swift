@@ -60,7 +60,7 @@ struct StudioSegments: View {
                 Button { selection = item } label: {
                     VStack(spacing: 6) {
                         Text(item).font(.system(size: 11, weight: selection == item ? .semibold : .regular)).foregroundStyle(selection == item ? Brand.accent : Brand.muted)
-                        Rectangle().fill(selection == item ? Brand.accent : Color.clear).frame(height: 2)
+                        Capsule().fill(selection == item ? Brand.accent : Color.clear).frame(height: 1.5)
                     }.padding(.horizontal, 9).padding(.top, 5).contentShape(Rectangle())
                 }.buttonStyle(.plain).studi0Help(explanations[item]).accessibilityAddTraits(selection == item ? .isSelected : [])
             }

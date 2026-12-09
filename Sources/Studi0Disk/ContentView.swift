@@ -192,7 +192,8 @@ struct ContentView: View {
                 Button { model.scanViewedFolder() } label: { Label("Scan folder", systemImage: "plus") }
                     .buttonStyle(Studi0ButtonStyle(primary: true)).studi0Help(model.viewedFolderScanHelp)
                     .disabled(model.loadingScope || model.folderOffline)
-                FolderPickerMenu()
+                Button { model.chooseFolder() } label: { Image(systemName: "folder") }
+                    .accessibilityLabel("Choose another folder").studi0Help("Choose another folder…")
             }
         }.fixedSize()
     }

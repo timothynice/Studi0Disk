@@ -6,7 +6,7 @@ Studi0Disk ships a native macOS app and its bundled diskctl helper. The establis
 | --- | --- | --- |
 | Checkpoint | Review complete diff and untracked files for accidents and credentials. | Commit and push main, subject to current branch protection. |
 | Fast | `git diff --check`, focused tests, MCP smoke, representative isolated GUI launch. | Commit/push, release build, signed local artifacts and safe Applications install. |
-| Full | `swift test`, `python3 scripts/smoke-mcp.py .build/debug/diskctl`, release-helper smoke, native GUI review; review README, AI tools guide, changelog and accumulated UI changes. | Same local delivery, plus completed review evidence. |
+| Full | `python3 scripts/test-cleanup-volumes.py` (includes `swift test` with a disposable mounted volume), `python3 scripts/smoke-mcp.py .build/debug/diskctl`, release-helper smoke, native GUI review; review README, AI tools guide, changelog and accumulated UI changes. | Same local delivery, plus completed review evidence. |
 
 Use `scripts/package-release.sh` to build the release app, ZIP, DMG and SHA-256 manifest. Set `CODESIGN_IDENTITY` to an available Developer ID identity, verify app/helper/DMG signatures and DMG integrity, and check the archive contents and checksums. Public downloads require a separately configured notarization profile; signatures alone are not notarization. The app embeds its product source revision in `Studi0DiskSourceRevision`. Version comes from VERSION; the current package script uses build 1 for each marketing version.
 

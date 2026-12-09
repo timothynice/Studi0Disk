@@ -22,9 +22,14 @@ public enum Command {
 }
 public final class CleanupEngine {
     public let store: DiskStore
-    private let buildIsActive: () throws -> Bool
-    private let openFiles: (String) throws -> Int32
-    public init(store: DiskStore, buildIsActive: @escaping () throws -> Bool = Command.buildIsActive, openFiles: @escaping (String) throws -> Int32 = { try Command.run("/usr/sbin/lsof", ["-t", "+D", $0]).0 }) { self.store = store; self.buildIsActive = buildIsActive; self.openFiles = openFiles }
+    let buildIsActive: () throws -> Bool
+    let openFiles: (String) throws -> Int32
+    public init(store: DiskStore, buildIsActive: @escaping () throws -> Bool = Command.buildIsActive, openFiles: @escaping (String) throws -> Int32 = { path in
+        var directory: ObjCBool = false
+        FileManager.default.fileExists(atPath: path, isDirectory: &directory)
+        let (status, output) = try Command.run("/usr/sbin/lsof", directory.boolValue ? ["-t", "+D", path] : ["-t", path], captureError: true)
+        return status == 1 && !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 2 : status
+    }) { self.store = store; self.buildIsActive = buildIsActive; self.openFiles = openFiles }
     private func projectFor(_ path: String, scope: String) -> String? {
         var url = URL(fileURLWithPath: path).deletingLastPathComponent()
         while PathSafety.contains(url.path, in: scope) {
@@ -48,7 +53,7 @@ public final class CleanupEngine {
         }
         return nil
     }
-    private func candidate(_ path: String, root: String, cutoff: Date) throws -> Candidate? {
+    func candidate(_ path: String, root: String, cutoff: Date) throws -> Candidate? {
         guard PathSafety.canonical(path) == path, PathSafety.contains(path, in: root), path != root,
               let project = projectFor(path, scope: root), let category = kind(path, project: project) else { return nil }
         var st = stat()
@@ -59,12 +64,12 @@ public final class CleanupEngine {
         // A complete, fresh traversal verifies age and identity. No symlinks, release artifacts, or unreadable trees.
         let scan = try DiskScanner().scan(path)
         guard scan.complete, scan.omitted == 0, scan.warnings.isEmpty, scan.root.newest < cutoff else { return nil }
-        func protected(_ node: DiskNode) -> Bool {
-            let n = node.name.lowercased()
-            return n == ".git" || n.hasSuffix(".xcarchive") || n.hasSuffix(".dmg") || n.hasSuffix(".ipa") || n.hasSuffix(".p8") || node.children.contains(where: protected)
-        }
-        guard !protected(scan.root) else { return nil }
+        guard !containsProtectedData(scan.root) else { return nil }
         return Candidate(path: path, project: project, kind: category, bytes: scan.root.allocated, newest: scan.root.newest, inode: UInt64(st.st_ino), device: UInt64(st.st_dev))
+    }
+    private func containsProtectedData(_ node: DiskNode) -> Bool {
+        let name = node.name.lowercased()
+        return name == ".git" || [".xcarchive", ".dmg", ".ipa", ".p8", ".p12", ".pfx", ".pem", ".key", ".mobileprovision", ".provisionprofile"].contains(where: name.hasSuffix) || node.children.contains(where: containsProtectedData)
     }
     public func preview(root path: String, ageDays: Int = 14) throws -> CleanupPlan {
         let root = try PathSafety.safeRoot(path)
@@ -101,22 +106,40 @@ public final class CleanupEngine {
     }
     // Called only from the app's explicit review action or a locally enabled automatic rule.
     public func quarantine(_ plan: CleanupPlan, maximumBytes: Int64, authorizedRule: CleanupRule? = nil) throws -> [QuarantineReceipt] {
+        try execute(plan, choices: plan.candidates.reduce(into: [String: CleanupDisposition]()) { $0[$1.path] = .quarantine }, maximumBytes: maximumBytes, authorizedRule: authorizedRule).receipts
+    }
+    // An explicit per-path choice is required. Missing choices leave the item alone.
+    public func execute(_ plan: CleanupPlan, choices: [String: CleanupDisposition], maximumBytes: Int64, authorizedRule: CleanupRule? = nil) throws -> CleanupOutcome {
         try store.locked {
+            guard Set(choices.keys).isSubset(of: Set(plan.candidates.map(\.path))), Set(plan.candidates.map(\.path)).count == plan.candidates.count else { throw DiskError.message("Cleanup choices do not match this preview.") }
+            for item in plan.candidates where choices[item.path] == .delete {
+                guard item.risk != .history else { throw DiskError.message("Diagnostic history requires quarantine first.") }
+                if let rule = authorizedRule {
+                    guard rule.riskBasedCleanup == true, item.risk == .rebuildable else { throw DiskError.message("This rule does not authorize permanent deletion of this item.") }
+                }
+            }
+            if let rule = authorizedRule {
+                guard PathSafety.canonical(rule.root) == PathSafety.canonical(plan.root), plan.ageDays == rule.minimumAgeDays,
+                      rule.maximumGB.isFinite, rule.maximumGB > 0, rule.maximumGB <= 1000,
+                      maximumBytes <= Int64(rule.maximumGB * 1_000_000_000) else { throw DiskError.message("Preview is outside this rule's authorized scope or limits.") }
+            }
             guard Date().timeIntervalSince(plan.created) < 3600 else { throw DiskError.message("This preview expired. Preview again before cleanup.") }
             let root = try PathSafety.safeRoot(plan.root)
             try checkAuthorization(authorizedRule)
-            guard plan.ageDays >= 7, plan.bytes <= maximumBytes, maximumBytes > 0 else { throw DiskError.message("Plan exceeds the cleanup safety limit.") }
+            guard plan.ageDays >= 7, plan.ageDays <= 3650, plan.bytes <= maximumBytes, maximumBytes > 0 else { throw DiskError.message("Plan exceeds the cleanup safety limit.") }
             guard try !buildIsActive() else { throw DiskError.message("A build tool is active. Cleanup was deferred.") }
             let free = freeBytes(at: root)
-            var receipts: [QuarantineReceipt] = []
+            var outcome = CleanupOutcome()
             let cutoff = Date().addingTimeInterval(-Double(plan.ageDays) * 86400)
             for item in plan.candidates {
+                let disposition = choices[item.path] ?? .skip
+                guard disposition != .skip else { outcome.skipped += 1; continue }
                 try checkAuthorization(authorizedRule)
-                guard let fresh = try candidate(item.path, root: root, cutoff: cutoff), fresh.inode == item.inode, fresh.device == item.device, fresh.newest == item.newest, fresh.bytes == item.bytes else {
-                    try store.audit(Activity("skipped", "Candidate changed or no longer passes safety checks.", paths: [item.path])); continue
+                guard let fresh = try candidate(item.path, root: root, cutoff: cutoff), fresh.inode == item.inode, fresh.device == item.device, fresh.newest == item.newest, fresh.bytes == item.bytes, fresh.kind == item.kind else {
+                    try store.audit(Activity("skipped", "Candidate changed or no longer passes safety checks.", paths: [item.path])); outcome.skipped += 1; continue
                 }
                 let openStatus = try openFiles(item.path)
-                guard openStatus == 1 else { try store.audit(Activity("skipped", "Open files detected or open-file check unavailable.", paths: [item.path])); continue }
+                guard openStatus == 1 else { try store.audit(Activity("skipped", "Open files detected or open-file check unavailable.", paths: [item.path])); outcome.skipped += 1; continue }
                 guard try !buildIsActive() else { throw DiskError.message("A build started. Remaining cleanup deferred.") }
                 let id = UUID(), directory = store.base.appendingPathComponent("quarantine/\(id.uuidString)")
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -126,12 +149,36 @@ public final class CleanupEngine {
                 try store.write(receipt, to: "quarantine/\(id.uuidString)/receipt.json")
                 try store.audit(Activity("intent", "Moving verified cache to recoverable quarantine.", paths: [item.path, destination.path], bytes: item.bytes))
                 try checkAuthorization(authorizedRule)
-                // Atomic rename: never recursively copy or delete a source tree.
+                // Stage with an atomic same-volume rename before either recovery or removal.
                 guard rename(item.path, destination.path) == 0 else { throw DiskError.message("Cannot quarantine \(item.path): \(String(cString: strerror(errno)))") }
-                receipts.append(receipt)
-                try store.audit(Activity("quarantined", "Cache quarantined. Storage is reclaimed only after moving it to Trash and emptying Trash.", paths: [item.path, destination.path], bytes: item.bytes, freeBefore: free, freeAfter: freeBytes(at: root)))
+                if disposition == .delete {
+                    // Revalidate the staged tree before irreversible removal. If interrupted or
+                    // refused, the receipt keeps the remaining item visible for recovery.
+                    var staged = stat()
+                    let verified = try DiskScanner().scan(destination.path)
+                    guard lstat(destination.path, &staged) == 0, UInt64(staged.st_ino) == item.inode, UInt64(staged.st_dev) == item.device,
+                          staged.st_mode & S_IFMT == S_IFDIR, PathSafety.canonical(destination.path) == destination.path,
+                          verified.complete, verified.omitted == 0, verified.warnings.isEmpty,
+                          verified.root.allocated == item.bytes, verified.root.newest == item.newest, !containsProtectedData(verified.root) else {
+                        throw DiskError.message("Staged item changed. Cleanup stopped; inspect Quarantine for recovery.")
+                    }
+                    try checkAuthorization(authorizedRule)
+                    guard try openFiles(destination.path) == 1, try !buildIsActive() else { throw DiskError.message("Item became active. It remains in Quarantine for recovery.") }
+                    try store.audit(Activity("delete intent", "Permanently deleting \(fresh.kind) under explicit local authorization. \(fresh.risk.impact)", paths: [item.path, destination.path], bytes: item.bytes))
+                    try checkAuthorization(authorizedRule)
+                    do { try FileManager.default.removeItem(at: destination) }
+                    catch {
+                        try? store.audit(Activity("delete interrupted", "Permanent removal was interrupted. Any remaining data is visible in Quarantine; it may be incomplete.", paths: [destination.path], bytes: item.bytes))
+                        throw DiskError.message("Permanent removal was interrupted. Any remaining data is in Quarantine and may be incomplete.")
+                    }
+                    outcome.deleted += 1; outcome.deletedBytes += item.bytes
+                    try store.audit(Activity("deleted", "Permanently removed \(fresh.kind). Allocated bytes are an estimate; observed free-space change is recorded separately.", paths: [item.path], bytes: item.bytes, freeBefore: free, freeAfter: freeBytes(at: root)))
+                } else {
+                    outcome.receipts.append(receipt)
+                    try store.audit(Activity("quarantined", "Recoverable quarantine. \(fresh.risk.impact) No disk space reclaimed by this move.", paths: [item.path, destination.path], bytes: item.bytes, freeBefore: free, freeAfter: freeBytes(at: root)))
+                }
             }
-            return receipts
+            return outcome
         }
     }
     public func receipts() -> [QuarantineReceipt] {
@@ -142,13 +189,13 @@ public final class CleanupEngine {
     }
     public func restore(_ receipt: QuarantineReceipt) throws {
         try store.locked {
-            let saved = try store.read("quarantine/\(receipt.id.uuidString)/receipt.json", as: QuarantineReceipt.self)
-            guard saved.original == receipt.original, saved.stored == receipt.stored, PathSafety.contains(saved.stored, in: store.base.appendingPathComponent("quarantine").path), PathSafety.canonical(saved.stored) == saved.stored,
+            let saved = try validatedReceipt(receipt)
+            guard PathSafety.canonical(saved.stored) == saved.stored,
                   PathSafety.canonical(saved.original) == saved.original, !FileManager.default.fileExists(atPath: saved.original), FileManager.default.fileExists(atPath: URL(fileURLWithPath: saved.original).deletingLastPathComponent().path) else { throw DiskError.message("Restore refused: destination exists or a path changed.") }
-            try store.audit(Activity("restore intent", "Restoring quarantined cache.", paths: [saved.original]))
+            try store.audit(Activity("restore intent", "Restoring quarantined item.", paths: [saved.original]))
             // moveItem refuses an existing destination, preserving a newly regenerated cache.
             try FileManager.default.moveItem(atPath: saved.stored, toPath: saved.original)
-            try store.audit(Activity("restored", "Restored cache to its original location.", paths: [saved.original], bytes: saved.bytes))
+            try store.audit(Activity("restored", "Restored item to its original location.", paths: [saved.original], bytes: saved.bytes))
         }
     }
     private func checkAuthorization(_ rule: CleanupRule?) throws {
@@ -165,7 +212,7 @@ public final class CleanupEngine {
             guard try !buildIsActive() else { throw DiskError.message("Active build detected; expiry deferred.") }
             let cutoff = Date().addingTimeInterval(-Double(settings.quarantineDays) * 86400)
             var expired: Int64 = 0
-            for receipt in receipts() where receipt.date < cutoff {
+            for receipt in receipts() where receipt.date < cutoff && receipt.manualItem != true {
                 let current = try store.settings()
                 guard !current.paused, current.expiryEnabled, current.quarantineDays == settings.quarantineDays, current.expiryMaximumGB == settings.expiryMaximumGB else { throw DiskError.message("Expiry authorization changed. Remaining expiry stopped.") }
                 guard receipt.bytes >= 0, receipt.bytes <= Int64(settings.expiryMaximumGB * 1_000_000_000) - expired else { try store.audit(Activity("expiry skipped", "Item exceeds the remaining expiry size limit.", paths: [receipt.stored], bytes: receipt.bytes)); continue }
@@ -174,11 +221,7 @@ public final class CleanupEngine {
                 var st = stat()
                 guard lstat(expected, &st) == 0, UInt64(st.st_ino) == receipt.inode, UInt64(st.st_dev) == receipt.device, st.st_mode & S_IFMT == S_IFDIR else { try store.audit(Activity("expiry skipped", "Quarantine directory identity changed.", paths: [expected])); continue }
                 let scan = try DiskScanner().scan(expected)
-                func protected(_ n: DiskNode) -> Bool {
-                    let name = n.name.lowercased()
-                    return name == ".git" || [".xcarchive", ".dmg", ".ipa", ".p8"].contains(where: name.hasSuffix) || n.children.contains(where: protected)
-                }
-                guard scan.complete, scan.omitted == 0, scan.warnings.isEmpty, scan.root.newest <= receipt.date, scan.root.allocated == receipt.bytes, !protected(scan.root) else {
+                guard scan.complete, scan.omitted == 0, scan.warnings.isEmpty, scan.root.newest <= receipt.date, scan.root.allocated == receipt.bytes, !containsProtectedData(scan.root) else {
                     try store.audit(Activity("expiry skipped", "Quarantined tree changed or could not be fully verified.", paths: [expected])); continue
                 }
                 let openStatus = try openFiles(expected)
@@ -207,7 +250,16 @@ public final class CleanupEngine {
                     let pressure = freeBytes(at: rule.root) < Int64(rule.freeSpaceBelowGB * 1_000_000_000)
                     let threshold = plan.bytes >= Int64(rule.candidateAboveGB * 1_000_000_000)
                     if pressure || threshold {
-                        if rule.automatic { _ = try quarantine(plan, maximumBytes: Int64(rule.maximumGB * 1_000_000_000), authorizedRule: rule) }
+                        if rule.automatic {
+                            if rule.riskBasedCleanup == true {
+                                let choices = Dictionary(uniqueKeysWithValues: plan.candidates.map { ($0.path, $0.risk.recommended) })
+                                _ = try execute(plan, choices: choices, maximumBytes: Int64(rule.maximumGB * 1_000_000_000), authorizedRule: rule)
+                                if plan.candidates.contains(where: { $0.risk == .review }) {
+                                    try store.write(plan.id.uuidString, to: "review-request.json")
+                                    try store.audit(Activity("review needed", "Derived data was left in place for your choice. Other completed actions are in Activity.", paths: [rule.root]))
+                                }
+                            } else { _ = try quarantine(plan, maximumBytes: Int64(rule.maximumGB * 1_000_000_000), authorizedRule: rule) }
+                        }
                         else { try store.write(plan.id.uuidString, to: "review-request.json"); try store.audit(Activity("review needed", "\(rule.name): threshold met. Preview ready in the app.", paths: [rule.root], bytes: plan.bytes)) }
                     } else { try store.audit(Activity("monitor", "\(rule.name): checked; thresholds not met.", paths: [rule.root], bytes: plan.bytes)) }
                 } catch { try store.audit(Activity("deferred", "\(rule.name): \(error.localizedDescription)", paths: [rule.root])) }

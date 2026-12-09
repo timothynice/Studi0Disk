@@ -90,7 +90,7 @@ public final class DiskStore: @unchecked Sendable {
     }
 }
 
-public struct QuarantineReceipt: Codable, Identifiable {
+public struct QuarantineReceipt: Codable, Identifiable, Sendable {
     public var id: UUID
     public var date: Date
     public var original: String
@@ -98,4 +98,6 @@ public struct QuarantineReceipt: Codable, Identifiable {
     public var bytes: Int64
     public var inode: UInt64
     public var device: UInt64
+    // Manually selected general files are never covered by build-cache expiry rules.
+    public var manualItem: Bool? = nil
 }

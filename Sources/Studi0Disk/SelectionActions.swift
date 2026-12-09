@@ -20,6 +20,7 @@ extension AppModel {
         if node.virtual != true {
             result.append(action("reveal", "Reveal in Finder", "folder") { self.reveal(node.path) })
             result.append(action("copy", "Copy path", "doc.on.doc") { self.copy(node.path) })
+            result.append(action("item-cleanup", "Review cleanup…", "shield.lefthalf.filled", enabled: !working) { self.assessCleanup(node.path) })
         }
         if scope == .ai {
             if let tool = AIStorage.tool(for: node.path), tool != "Hugging Face" {
@@ -31,7 +32,7 @@ extension AppModel {
             result.append(action("review", "Copy storage review request", "text.bubble") { self.copyAIReview() })
         } else {
             let path = node.directory ? node.path : URL(fileURLWithPath: node.path).deletingLastPathComponent().path
-            result.append(action("cleanup", "Preview cleanup", "sparkles", enabled: !working && node.virtual != true && (try? PathSafety.safeRoot(path)) != nil) { self.preview(path) })
+            result.append(action("cleanup", "Find old build artifacts…", "sparkles", enabled: !working && node.virtual != true && (try? PathSafety.safeRoot(path)) != nil) { self.preview(path) })
         }
         if scan?.detailDepth != nil, node.directory, node.children.isEmpty, node.files > 0, node.virtual != true {
             result.append(action("detail", "Scan folder in detail", "magnifyingglass", enabled: !scanning) { self.detailedScan() })
