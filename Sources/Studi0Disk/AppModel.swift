@@ -36,6 +36,9 @@ import Studi0DiskCore
     @Published var scanning = false
     @Published var working = false
     @Published var progress = ""
+    @Published var scanProgressScope = ""
+    @Published var scanProgressCount = 0
+    @Published var scanProgressName = ""
     @Published var message: String?
     @Published var settings = Settings()
     @Published var plan: CleanupPlan?
@@ -230,13 +233,23 @@ import Studi0DiskCore
     func beginScan(scope target: StorageScope, path: String, folderID: UUID? = nil) {
         guard !scanning else { return }
         scanning = true; scanningScope = target; scanningFolderID = folderID; progress = "Reading \(target.title)…"
+        scanProgressScope = target == .custom ? URL(fileURLWithPath: path).lastPathComponent : target.title
+        scanProgressCount = 0
+        scanProgressName = URL(fileURLWithPath: path).lastPathComponent
         let scanner = DiskScanner(); self.scanner = scanner
         let showPartial = scan == nil
         if target == .fullDisk { partialVolumeScan = nil }
         Task {
             do {
                 let result = try await Task.detached(priority: .userInitiated) { [self, store] in
-                    let progress: @Sendable (Int, String) -> Void = { [weak self] count, path in Task { @MainActor in self?.progress = "\(target.title) · \(count.formatted()) entries · \(URL(fileURLWithPath: path).deletingLastPathComponent().lastPathComponent)" } }
+                    let progress: @Sendable (Int, String) -> Void = { [weak self] count, path in
+                        Task { @MainActor in
+                            guard let self, self.scanning, self.scanner === scanner else { return }
+                            self.scanProgressCount = count
+                            self.scanProgressName = URL(fileURLWithPath: path).lastPathComponent
+                            self.progress = "\(self.scanProgressScope) · \(count.formatted()) entries · \(self.scanProgressName)"
+                        }
+                    }
                     let result: ScanSnapshot
                     if target == .fullDisk { result = try StorageScanning.fullDisk(using: scanner, partial: { [weak self] preview in
                         Task { @MainActor in

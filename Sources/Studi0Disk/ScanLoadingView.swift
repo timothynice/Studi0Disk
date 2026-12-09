@@ -8,7 +8,7 @@ struct ScanSearchlight: View {
         TimelineView(.animation(minimumInterval: 1.0 / 20, paused: reduceMotion)) { timeline in
             Canvas { context, size in
                 let time = reduceMotion ? 2 : timeline.date.timeIntervalSinceReferenceDate
-                let columns = 19, rows = 9
+                let columns = compact ? 19 : 33, rows = compact ? 9 : 23
                 let spacing = min(size.width / CGFloat(columns), size.height / CGFloat(rows))
                 let hx = (sin(time * 0.56) * 0.5 + 0.5) * Double(columns - 1)
                 let hy = (cos(time * 0.79) * 0.5 + 0.5) * Double(rows - 1)
@@ -16,13 +16,16 @@ struct ScanSearchlight: View {
                     let distance = hypot(Double(column) - hx, Double(row) - hy)
                     let light = exp(-distance * distance / 9)
                     let wave = (sin(Double(column) * 0.57 - Double(row) * 0.42 + time * 1.1) + 1) / 2
+                    let nx = Double(column) / Double(columns - 1) * 2 - 1
+                    let ny = Double(row) / Double(rows - 1) * 2 - 1
+                    let fade = compact ? 1 : pow(max(0, 1 - nx * nx - ny * ny), 1.4)
                     let diameter: CGFloat = compact ? 1.3 : 2.3
                     let x = (size.width - CGFloat(columns - 1) * spacing) / 2 + CGFloat(column) * spacing
                     let y = (size.height - CGFloat(rows - 1) * spacing) / 2 + CGFloat(row) * spacing
-                    context.fill(Path(ellipseIn: CGRect(x: x - diameter / 2, y: y - diameter / 2, width: diameter, height: diameter)), with: .color((light > 0.2 ? Brand.accent : Brand.text).opacity(0.08 + light * 0.75 + wave * 0.08)))
+                    context.fill(Path(ellipseIn: CGRect(x: x - diameter / 2, y: y - diameter / 2, width: diameter, height: diameter)), with: .color((light > 0.2 ? Brand.accent : Brand.text).opacity((0.08 + light * 0.75 + wave * 0.08) * fade)))
                 } }
             }
-        }.frame(width: compact ? 70 : 228, height: compact ? 30 : 116).accessibilityHidden(true)
+        }.frame(width: compact ? 70 : 396, height: compact ? 30 : 276).accessibilityHidden(true)
     }
 }
 struct SnapshotLoadingBar: View {
@@ -48,10 +51,21 @@ struct ScanLoadingView: View {
                 Text("Restoring folders and their measured sizes.").font(.system(size: 11)).foregroundStyle(Brand.muted)
                 Button("Rescan instead") { model.rescanInstead() }.disabled(model.scanning)
             } else if model.scanning {
-                ScanSearchlight()
-                Text("Finding the bigger picture").font(.system(size: 16, weight: .medium))
-                Text(model.progress).font(.system(size: 10, design: .monospaced)).foregroundStyle(Brand.muted).lineLimit(1).truncationMode(.middle).frame(maxWidth: 360)
-                Text("Reading file sizes. Your files stay untouched.").font(.system(size: 11)).foregroundStyle(Brand.muted)
+                VStack(spacing: 16) {
+                    Text("Reading file sizes").font(.system(size: 16, weight: .medium))
+                    VStack(spacing: 6) {
+                        Text(model.scanProgressScope).frame(maxWidth: .infinity).frame(height: 14)
+                        Text("\(model.scanProgressCount.formatted()) entries").monospacedDigit().frame(maxWidth: .infinity).frame(height: 14)
+                        Text(model.scanProgressName).frame(maxWidth: .infinity).frame(height: 14)
+                    }
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(Brand.muted)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(width: 360)
+                }
+                .background { ScanSearchlight().offset(y: -70).allowsHitTesting(false) }
+                .padding(.top, 100)
             } else if model.folderOffline {
                 Image(systemName: "externaldrive.badge.exclamationmark").font(.system(size: 28, weight: .light)).foregroundStyle(Brand.muted)
                 Text("This folder is offline").font(.system(size: 16, weight: .medium))
