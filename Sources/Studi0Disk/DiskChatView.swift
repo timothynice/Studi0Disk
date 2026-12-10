@@ -48,7 +48,7 @@ struct DiskChatView: View {
                         if chat.turns.isEmpty {
                             Text("Understand this item before deciding what to remove.").font(.system(size: 13)).foregroundStyle(Brand.muted)
                             ForEach(["What is this file or folder?", "What accounts for its size?", "Can I delete it, and what would be impacted?", "What is the safest way to reclaim space here?"], id: \.self) { question in
-                                Button(question) { chat.question = question }.font(.system(size: 12)).disabled(chat.busy)
+                                Button(question) { chat.question = question; chat.send() }.font(.system(size: 12)).disabled(chat.busy || chat.inspecting)
                             }
                         }
                         ForEach(chat.turns) { turn in
@@ -81,7 +81,7 @@ struct DiskChatView: View {
                 }.controlSize(.small)
                 Text("Answers do not authorize cleanup. Review exact targets in Cleanup.").font(.system(size: 10)).foregroundStyle(Brand.muted)
             }.padding(16)
-        }.background(Brand.panel.opacity(0.35)).overlayScrollbars()
+        }.background(Brand.panel.opacity(0.35), ignoresSafeAreaEdges: []).overlayScrollbars()
         .confirmationDialog("Start a chat about the current selection? This replaces this conversation and its edited context.", isPresented: $confirmSelection) {
             Button("Use current selection") { if let node = model.selected { chat.attach(node, snapshot: model.scan) } }
         }

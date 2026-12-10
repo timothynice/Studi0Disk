@@ -67,6 +67,7 @@ extension AppModel {
     }
     func askAI(_ node: DiskNode) {
         chat.attach(node, snapshot: scan)
+        chat.showContext = false
         chatVisible = true
         section = "Overview"
     }

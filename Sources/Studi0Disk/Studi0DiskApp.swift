@@ -38,7 +38,7 @@ import AppKit
     }
 }
 enum Brand {
-    static let version = "v" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.5.1")
+    static let version = "v" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.6.0")
     static let accent = Color(red: 1, green: 250.0/255, blue: 122.0/255)
     // Shared slate family, sampled from the Stud0Gen reference.
     static let background = Color(red: 34/255.0, green: 38/255.0, blue: 43/255.0)

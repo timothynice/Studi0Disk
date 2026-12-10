@@ -8,6 +8,7 @@ public enum DiskChatContext {
         var lines = ["Selection: \(node.path)", "Kind: \(node.virtual == true ? "virtual group (not a filesystem path)" : node.directory ? "folder" : "file")",
                      "Allocated: \(node.allocated) bytes; logical: \(node.logical) bytes; files: \(node.files)",
                      "Modified: \(node.modified.ISO8601Format())", "Scan: \(date.ISO8601Format()); complete: \(complete); omitted: \(omitted)",
+                     "Latest observed change: \(StorageAgeBand.date(node).ISO8601Format())\(node.directory ? " (newest modification of this folder or any observed descendant)" : " (file modification)"). Not last use; age alone does not establish deletion safety. Missing coverage can hide newer changes.",
                      "APFS shared blocks/snapshots mean allocated bytes are not guaranteed reclaimable.",
                      "Metadata only; no file contents read. Listed descendants are a bounded sample, not the full inventory."]
         var remaining = 100
@@ -15,7 +16,7 @@ public enum DiskChatContext {
             guard depth < 3, remaining > 0 else { return }
             for child in parent.children.sorted(by: { $0.allocated > $1.allocated }).prefix(20) {
                 guard remaining > 0 else { break }; remaining -= 1
-                lines.append("\(child.path) | \(child.directory ? "folder" : "file") | allocated \(child.allocated) B | logical \(child.logical) B | files \(child.files)")
+                lines.append("\(child.path) | \(child.directory ? "folder" : "file") | allocated \(child.allocated) B | logical \(child.logical) B | files \(child.files) | latest observed change \(StorageAgeBand.date(child).ISO8601Format())")
                 append(child, depth: depth + 1)
             }
         }

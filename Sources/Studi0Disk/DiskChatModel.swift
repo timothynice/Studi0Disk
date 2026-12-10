@@ -25,7 +25,7 @@ struct DiskAISettings: Codable {
     @Published var inspecting = false
     @Published var error: String?
     @Published var showSettings = false
-    @Published var showContext = true
+    @Published var showContext = false
     private var task: Task<Void, Never>?
     private var scanner: DiskScanner?
     private var generatedContext = ""
@@ -42,7 +42,7 @@ struct DiskAISettings: Codable {
         node = value; notes = ""; question = ""; turns = []; error = nil
         context = DiskChatContext.describe(value, date: snapshot?.date ?? Date(), complete: snapshot?.complete ?? false, omitted: snapshot?.omitted ?? 0)
         generatedContext = context
-        showContext = true
+        showContext = false
     }
     func newConversation() { stop(); turns = []; error = nil }
     func stop() {

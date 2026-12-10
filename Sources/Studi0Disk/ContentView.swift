@@ -24,6 +24,8 @@ struct ContentView: View {
             Rectangle().fill(Brand.line).frame(height: 1).allowsHitTesting(false)
         }
         .background(WorkspaceTitlebar(model: model)).background(Brand.background).foregroundStyle(Brand.text).buttonStyle(Studi0ButtonStyle()).toggleStyle(Studi0ToggleStyle()).overlayScrollbars().studi0TooltipSurface()
+        .toolbarBackground(Brand.background, for: .windowToolbar)
+        .toolbarBackground(.visible, for: .windowToolbar)
         .sheet(isPresented: Binding(get: { model.aiPreview != nil }, set: { if !$0 { model.aiPreview = nil } })) { ClaudeStoragePreview().environmentObject(model) }
         .sheet(isPresented: Binding(get: { model.editingFolderID != nil }, set: { if !$0 { model.editingFolderID = nil } })) {
             if let folder = model.folderTabs.first(where: { $0.id == model.editingFolderID }) { FolderTabEditor(folder: folder).environmentObject(model) }
@@ -75,7 +77,7 @@ struct ContentView: View {
                         Group {
                             switch model.visualization {
                             case "Bars": DiskBars(root: root, selected: model.selectedPath, allocated: model.allocated, select: { model.selectedPath = $0 }, focus: focus, menu: model.selectionMenu)
-                            case "Orbit": DiskOrbit(root: root, selected: model.selectedPath, allocated: model.allocated, select: { model.selectedPath = $0 }, focus: focus, menu: model.selectionMenu)
+                            case "Age": DiskAgeView(root: root, selected: model.selectedPath, allocated: model.allocated, select: { model.selectedPath = $0 }, focus: focus)
                             default: DiskMap(root: root, selected: model.selectedPath, allocated: model.allocated, select: { model.selectedPath = $0 }, focus: focus, menu: model.selectionMenu)
                             }
                         }.frame(maxWidth: .infinity, maxHeight: .infinity).frame(minHeight: 230)
@@ -88,7 +90,7 @@ struct ContentView: View {
                         ScanLoadingView()
                     }
                     HStack(spacing: 12) {
-                        Label("Click to select", systemImage: "cursorarrow"); Text("·"); Text("Double-click to focus"); Spacer(); Text(model.visualization == "Orbit" ? "RINGS = FOLDER DEPTH" : model.visualization == "Bars" ? "SHARED SCALE · ZERO BASELINE" : "AREA = \(model.allocated ? "ALLOCATED" : "LOGICAL") BYTES").tracking(1)
+                        Label("Click to select", systemImage: "cursorarrow"); Text("·"); Text("Double-click to focus"); Spacer(); Text(model.visualization == "Age" ? "AGE ≠ DELETION SAFETY" : model.visualization == "Bars" ? "SHARED SCALE · ZERO BASELINE" : "AREA = \(model.allocated ? "ALLOCATED" : "LOGICAL") BYTES").tracking(1)
                     }.font(.system(size: 9, design: .monospaced)).foregroundStyle(Brand.muted).padding(11).background(Brand.panel)
                 }.clipShape(RoundedRectangle(cornerRadius: 9)).overlay(RoundedRectangle(cornerRadius: 9).stroke(Brand.line))
                 folderList.frame(height: 150)
@@ -175,7 +177,7 @@ struct ContentView: View {
     }
     var chartSelectors: some View {
         HStack(spacing: 5) {
-            StudioSegments(items: ["Map", "Bars", "Orbit"], selection: $model.visualization)
+            StudioSegments(items: ["Map", "Bars", "Age"], selection: $model.visualization)
             Rectangle().fill(Brand.line).frame(width: 1, height: 16).padding(.horizontal, 5)
             StudioSegments(items: ["Allocated", "Logical"], selection: Binding(get: { model.allocated ? "Allocated" : "Logical" }, set: { model.allocated = $0 == "Allocated" }), explanations: ["Allocated": StorageHelp.allocated, "Logical": StorageHelp.logical])
         }
